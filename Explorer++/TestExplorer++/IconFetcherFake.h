@@ -5,14 +5,37 @@
 #pragma once
 
 #include "IconFetcher.h"
+#include <deque>
 
 class IconFetcherFake : public IconFetcher
 {
 public:
-	void QueueIconTask(std::wstring_view path, Callback callback) override;
-	void QueueIconTask(PCIDLIST_ABSOLUTE pidl, Callback callback) override;
-	void ClearQueue() override;
-	int GetCachedIconIndexOrDefault(const std::wstring &itemPath,
-		DefaultIconType defaultIconType) const override;
-	std::optional<int> GetCachedIconIndex(const std::wstring &itemPath) const override;
+	IconFetcherFake();
+
+	// IconFetcher
+	concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsync(
+		PCIDLIST_ABSOLUTE pidl, std::stop_token stopToken) override;
+	concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsync(
+		const std::wstring &path, std::stop_token stopToken) override;
+	int GetCachedIconIndexOrDefault(PCIDLIST_ABSOLUTE pidl) const override;
+	std::optional<int> MaybeGetCachedIconIndex(PCIDLIST_ABSOLUTE pidl) const override;
+	std::optional<int> MaybeGetCachedIconIndex(const std::wstring &path) const override;
+	int GetDefaultIconIndex(PCIDLIST_ABSOLUTE pidl) const override;
+	int GetDefaultIconIndex(DefaultIconType defaultIconType) const override;
+
+	bool HasPendingRequests() const;
+	void CompletePendingRequests();
+
+private:
+	struct PendingRequest
+	{
+		std::stop_token stopToken;
+		concurrencpp::result_promise<std::optional<ShellIconInfo>> promise;
+	};
+
+	concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsyncImpl(
+		std::stop_token stopToken);
+
+	std::deque<PendingRequest> m_pendingRequests;
+	int m_defaultFileIconIndex;
 };

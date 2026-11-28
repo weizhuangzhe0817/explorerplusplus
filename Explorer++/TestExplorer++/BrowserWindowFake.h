@@ -20,10 +20,9 @@ class BrowserWindowFake : public BrowserWindow
 public:
 	BrowserWindowFake(const WindowStorageData &storageData, AppServices *appServices);
 
-	BrowserWindowFakeView *GetView();
-
 	// BrowserWindow
-	HWND GetHWND() const override;
+	BrowserView *GetView() override;
+	const BrowserView *GetView() const override;
 	BrowserCommandController *GetCommandController() override;
 	BrowserPane *GetActivePane() const override;
 	TabBar *GetActiveTabBar() override;
@@ -38,8 +37,6 @@ public:
 	void OpenFileItem(PCIDLIST_ABSOLUTE pidlItem, const std::wstring &parameters) override;
 	ShellBrowser *GetActiveShellBrowser() override;
 	const ShellBrowser *GetActiveShellBrowser() const override;
-	void StartMainToolbarCustomization() override;
-	std::optional<std::wstring> RequestMenuHelpText(HMENU menu, UINT id) const override;
 	WindowStorageData GetStorageData() const override;
 	bool IsActive() const override;
 	void Activate() override;
@@ -53,9 +50,7 @@ public:
 	// MenuHelpTextHost
 	void NotifyTopLevelMenuShown() override;
 	void NotifyTopLevelMenuClosed() override;
-	void MenuItemSelected(HMENU menu, WORD indexOrId, UINT flags) override;
-	boost::signals2::connection AddMenuHelpTextRequestObserver(
-		const MenuHelpTextRequestSignal::slot_type &observer) override;
+	void SetMenuHelpText(const std::wstring &text) override;
 
 	void SetWorkspaceBounds(const RECT &bounds);
 	[[nodiscard]] int AddTabAndReturnId(const std::wstring &path,

@@ -24,6 +24,12 @@ class ShellBrowser
 public:
 	using DestroyedSignal = boost::signals2::signal<void()>;
 
+	enum class ViewModeCycleDirection
+	{
+		Forward,
+		Backward
+	};
+
 	ShellBrowser();
 	virtual ~ShellBrowser() = default;
 
@@ -41,6 +47,7 @@ public:
 
 	virtual ViewMode GetViewMode() const = 0;
 	virtual void SetViewMode(ViewMode viewMode) = 0;
+	virtual void CycleViewMode(ViewModeCycleDirection direction) = 0;
 
 	virtual std::vector<SortMode> GetAvailableSortModes() const = 0;
 	virtual SortMode GetSortMode() const = 0;
@@ -56,6 +63,9 @@ public:
 	virtual SortDirection GetGroupSortDirection() const = 0;
 	virtual void SetGroupSortDirection(SortDirection direction) = 0;
 
+	virtual bool GetShowHidden() const = 0;
+	virtual void SetShowHidden(bool showHidden) = 0;
+
 	virtual void SetAllColumnSets(const FolderColumns &folderColumns) = 0;
 	virtual const FolderColumns &GetAllColumnSets() const = 0;
 
@@ -70,6 +80,7 @@ public:
 	virtual void SplitFile() = 0;
 	virtual bool CanMergeFiles() const = 0;
 	virtual void MergeFiles() = 0;
+	virtual void ShowLinkTarget() = 0;
 
 	virtual void SelectAllItems() = 0;
 	virtual void InvertSelection() = 0;

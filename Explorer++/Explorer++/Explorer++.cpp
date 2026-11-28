@@ -10,11 +10,10 @@
 #include "ApplicationToolbar.h"
 #include "Bookmarks/UI/BookmarksToolbar.h"
 #include "BrowserList.h"
-#include "BrowserView.h"
 #include "Config.h"
-#include "DisplayWindow/DisplayWindow.h"
 #include "DrivesToolbar.h"
 #include "EventScope.h"
+#include "FmtWrapper.h"
 #include "FoldersPane.h"
 #include "FoldersPaneView.h"
 #include "MainMenu.h"
@@ -22,7 +21,6 @@
 #include "MainRebarView.h"
 #include "MainResource.h"
 #include "MainToolbar.h"
-#include "MainToolbarView.h"
 #include "RebarBandStorageData.h"
 #include "ResourceLoader.h"
 #include "Runtime.h"
@@ -36,7 +34,6 @@
 #include "../Helper/MenuHelper.h"
 #include "../Helper/WindowHelper.h"
 #include "../Helper/WindowSubclass.h"
-#include <fmt/format.h>
 #include <fmt/xchar.h>
 
 Explorerplusplus *Explorerplusplus::Create(const WindowStorageData &storageData,
@@ -59,19 +56,15 @@ Explorerplusplus::Explorerplusplus(const WindowStorageData &storageData, AppServ
 	m_view(this, storageData.bounds, appServices),
 	m_hwnd(m_view.GetHWND()),
 	m_commandController(this, appServices),
-	m_shellBrowserFactory(this, appServices, resourceInstance, &m_fileActionHandler),
+	m_shellBrowserFactory(this, appServices, resourceInstance),
 	m_taskbarTabManager(this, m_appServices,
 		[]() { return wil::CoCreateInstanceNoThrow<ITaskbarList4>(CLSID_TaskbarList); }),
-	m_iconFetcher(m_hwnd, appServices->GetCachedIcons()),
-	m_shellIconLoader(&m_iconFetcher),
 	m_applicationExecutor(this)
 {
 	m_bShowTabBar = true;
 	m_pActiveShellBrowser = nullptr;
 	m_lastActiveWindow = nullptr;
 	m_hActiveListView = nullptr;
-
-	m_iDWFolderSizeUniqueId = 0;
 
 	m_treeViewWidth = storageData.treeViewWidth;
 	m_displayWindowWidth = storageData.displayWindowWidth;
@@ -119,7 +112,7 @@ void Explorerplusplus::Initialize(const WindowStorageData &storageData)
 		m_tabEvents, m_shellBrowserEvents, m_navigationEvents, m_resourceLoader);
 
 	CreateMainRebarAndChildren(storageData);
-	InitializeDisplayWindow();
+	CreateDisplayWindow();
 	InitializeTabObservers();
 	InitializeTabs();
 	CreateFolderControls();
@@ -143,8 +136,7 @@ void Explorerplusplus::Initialize(const WindowStorageData &storageData)
 
 void Explorerplusplus::InitializeMainMenu()
 {
-	m_mainMenu = std::make_unique<MainMenu>(m_view.GetMainMenuView(), this, m_appServices,
-		&m_shellIconLoader, &m_iconFetcher, &m_fileActionHandler, this);
+	m_mainMenu = std::make_unique<MainMenu>(m_view.GetMainMenuView(), this, m_appServices);
 
 	// The menu is built after being assigned to the window, so the menu bar needs to be explicitly
 	// redrawn.
@@ -191,21 +183,20 @@ void Explorerplusplus::OnMainRebarHeightChanged()
 void Explorerplusplus::CreateMainToolbar(const std::optional<MainToolbarLayout> &initialLayout)
 {
 	m_mainToolbar = std::make_unique<MainToolbar>(m_view.GetMainToolbarView(), initialLayout, this,
-		m_appServices, this, &m_shellIconLoader);
+		m_appServices, m_appServices->GetShellIconLoader());
 }
 
 void Explorerplusplus::CreateAddressBar()
 {
 	m_addressBar = std::make_unique<AddressBar>(m_view.GetAddressBarView(), this, m_tabEvents,
 		m_shellBrowserEvents, m_navigationEvents, m_appServices->GetRuntime(),
-		m_appServices->GetAsyncIconFetcher());
+		m_appServices->GetIconFetcher());
 }
 
 void Explorerplusplus::CreateBookmarksToolbar()
 {
-	m_bookmarksToolbar = std::make_unique<BookmarksToolbar>(m_view.GetBookmarksToolbarView(), this,
-		m_acceleratorManager, m_resourceLoader, &m_iconFetcher, m_appServices->GetBookmarkTree(),
-		m_platformContext);
+	m_bookmarksToolbar =
+		std::make_unique<BookmarksToolbar>(m_view.GetBookmarksToolbarView(), this, m_appServices);
 }
 
 void Explorerplusplus::CreateDrivesToolbar()
@@ -221,10 +212,27 @@ void Explorerplusplus::CreateApplicationToolbar()
 		&m_applicationExecutor, this, m_acceleratorManager, m_resourceLoader);
 }
 
-void Explorerplusplus::InitializeDisplayWindow()
+void Explorerplusplus::CreateDisplayWindow()
 {
 	m_displayWindow =
 		DisplayWindow::Create(m_hwnd, DisplayWindow::Mode::Normal, this, m_appServices, m_config);
+	m_displayWindow->SetResizeRequestedCallback(
+		std::bind_front(&Explorerplusplus::OnDisplayWindowResizeRequested, this));
+}
+
+void Explorerplusplus::OnDisplayWindowResizeRequested(DisplayWindow::ResizeDimension dimension,
+	int updatedSize)
+{
+	if (dimension == DisplayWindow::ResizeDimension::Width)
+	{
+		m_displayWindowWidth = updatedSize;
+	}
+	else
+	{
+		m_displayWindowHeight = updatedSize;
+	}
+
+	UpdateLayout();
 }
 
 void Explorerplusplus::InitializeTabObservers()
@@ -265,20 +273,19 @@ void Explorerplusplus::OnTabRemoved(const Tab &tab)
 void Explorerplusplus::CreateFolderControls()
 {
 	auto *foldersPaneView = m_view.GetFoldersPaneView();
-	foldersPaneView->SetResizedCallback(
-		std::bind_front(&Explorerplusplus::OnFoldersPaneResized, this));
+	foldersPaneView->SetResizeRequestedCallback(
+		std::bind_front(&Explorerplusplus::OnFoldersPaneResizeRequested, this));
 
 	m_foldersPane = std::make_unique<FoldersPane>(foldersPaneView, m_config, this,
 		m_acceleratorManager, m_resourceLoader);
 
-	m_shellTreeView = ShellTreeView::Create(foldersPaneView->GetHWND(), this, m_appServices,
-		&m_fileActionHandler);
+	m_shellTreeView = ShellTreeView::Create(foldersPaneView->GetHWND(), this, m_appServices);
 	foldersPaneView->SetTreeView(m_shellTreeView->GetHWND());
 }
 
-void Explorerplusplus::OnFoldersPaneResized(int newWidth)
+void Explorerplusplus::OnFoldersPaneResizeRequested(int updatedWidth)
 {
-	m_treeViewWidth = newWidth;
+	m_treeViewWidth = updatedWidth;
 
 	UpdateLayout();
 }
@@ -288,9 +295,14 @@ Tab *Explorerplusplus::CreateTabFromPreservedTab(const PreservedTab *tab)
 	return &GetActivePane()->GetTabBar()->CreateNewTab(*tab);
 }
 
-HWND Explorerplusplus::GetHWND() const
+BrowserView *Explorerplusplus::GetView()
 {
-	return m_hwnd;
+	return &m_view;
+}
+
+const BrowserView *Explorerplusplus::GetView() const
+{
+	return &m_view;
 }
 
 WindowStorageData Explorerplusplus::GetStorageData() const
@@ -406,10 +418,8 @@ concurrencpp::null_result Explorerplusplus::ScheduleFinishShutdown(WeakPtr<Explo
 void Explorerplusplus::FinishShutdown()
 {
 	SetLifecycleState(LifecycleState::Closing);
-
 	m_browserList->RemoveBrowser(this);
-
-	DestroyWindow(m_hwnd);
+	m_view.Destroy();
 }
 
 BrowserCommandController *Explorerplusplus::GetCommandController()
@@ -442,11 +452,6 @@ const ShellBrowser *Explorerplusplus::GetActiveShellBrowser() const
 	return GetActivePane()->GetTabBar()->GetSelectedTab().GetShellBrowser();
 }
 
-void Explorerplusplus::StartMainToolbarCustomization()
-{
-	m_view.GetMainToolbarView()->StartCustomization();
-}
-
 void Explorerplusplus::NotifyTopLevelMenuShown()
 {
 	m_numTopLevelMenusActive++;
@@ -466,56 +471,15 @@ void Explorerplusplus::NotifyTopLevelMenuClosed()
 	{
 		m_statusBar->NotifyMenuLoopEnded();
 	}
+	else
+	{
+		// In this case, a nested menu has been closed. The help text for that menu should be
+		// cleared, since there's no reason for it to remain once the menu is gone.
+		m_statusBar->SetMenuHelpText(L"");
+	}
 }
 
-void Explorerplusplus::MenuItemSelected(HMENU menu, WORD indexOrId, UINT flags)
+void Explorerplusplus::SetMenuHelpText(const std::wstring &text)
 {
-	if (!menu)
-	{
-		return;
-	}
-
-	// This can be an index or an ID (depending on whether item is a popup item), but
-	// m_statusBar->OnMenuSelect() will only use the value if the item being selected is a non-popup
-	// item. So, as far as that method it concerned, the value is an ID.
-	UINT id = indexOrId;
-
-	if (WI_AreAllFlagsClear(flags, MF_POPUP | MF_SEPARATOR))
-	{
-		// WM_MENUSELECT silently truncates the ID to 16-bit. As IDs here can be above that range,
-		// the provided ID will be ignored and the highlighted item will be found instead.
-		auto highlightedItemId = MenuHelper::MaybeGetHighlightedItem(menu);
-
-		if (!highlightedItemId)
-		{
-			// This is invoked in response to WM_MENUSELECT, so there should be a highlighted item.
-			DCHECK(false);
-			return;
-		}
-
-		// The ID of the highlighted item should match the truncated ID that was provided.
-		DCHECK_EQ(static_cast<WORD>(*highlightedItemId), indexOrId);
-
-		id = *highlightedItemId;
-	}
-
-	m_statusBar->OnMenuSelect(menu, id, flags);
-}
-
-boost::signals2::connection Explorerplusplus::AddMenuHelpTextRequestObserver(
-	const MenuHelpTextRequestSignal::slot_type &observer)
-{
-	return m_menuHelpTextRequestSignal.connect(observer);
-}
-
-std::optional<std::wstring> Explorerplusplus::RequestMenuHelpText(HMENU menu, UINT id) const
-{
-	auto helpText = m_menuHelpTextRequestSignal(menu, id);
-
-	if (!helpText)
-	{
-		helpText = m_resourceLoader->MaybeLoadString(id);
-	}
-
-	return helpText;
+	m_statusBar->SetMenuHelpText(text);
 }

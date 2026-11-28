@@ -5,34 +5,90 @@
 #include "pch.h"
 #include "IconFetcherFake.h"
 
-void IconFetcherFake::QueueIconTask(std::wstring_view path, Callback callback)
+IconFetcherFake::IconFetcherFake()
 {
-	UNREFERENCED_PARAMETER(path);
-	UNREFERENCED_PARAMETER(callback);
+	FAIL_FAST_IF_FAILED(GetDefaultFileIconIndex(m_defaultFileIconIndex));
 }
 
-void IconFetcherFake::QueueIconTask(PCIDLIST_ABSOLUTE pidl, Callback callback)
+concurrencpp::lazy_result<std::optional<ShellIconInfo>> IconFetcherFake::GetIconIndexAsync(
+	PCIDLIST_ABSOLUTE pidl, std::stop_token stopToken)
 {
 	UNREFERENCED_PARAMETER(pidl);
-	UNREFERENCED_PARAMETER(callback);
+
+	return GetIconIndexAsyncImpl(stopToken);
 }
 
-void IconFetcherFake::ClearQueue()
+concurrencpp::lazy_result<std::optional<ShellIconInfo>> IconFetcherFake::GetIconIndexAsync(
+	const std::wstring &path, std::stop_token stopToken)
 {
+	UNREFERENCED_PARAMETER(path);
+
+	return GetIconIndexAsyncImpl(stopToken);
 }
 
-int IconFetcherFake::GetCachedIconIndexOrDefault(const std::wstring &itemPath,
-	DefaultIconType defaultIconType) const
+concurrencpp::lazy_result<std::optional<ShellIconInfo>> IconFetcherFake::GetIconIndexAsyncImpl(
+	std::stop_token stopToken)
 {
-	UNREFERENCED_PARAMETER(itemPath);
-	UNREFERENCED_PARAMETER(defaultIconType);
-
-	return 0;
+	PendingRequest request(stopToken);
+	auto result = request.promise.get_result();
+	m_pendingRequests.push_back(std::move(request));
+	co_return co_await result;
 }
 
-std::optional<int> IconFetcherFake::GetCachedIconIndex(const std::wstring &itemPath) const
+int IconFetcherFake::GetCachedIconIndexOrDefault(PCIDLIST_ABSOLUTE pidl) const
 {
-	UNREFERENCED_PARAMETER(itemPath);
+	UNREFERENCED_PARAMETER(pidl);
+
+	return m_defaultFileIconIndex;
+}
+
+std::optional<int> IconFetcherFake::MaybeGetCachedIconIndex(PCIDLIST_ABSOLUTE pidl) const
+{
+	UNREFERENCED_PARAMETER(pidl);
 
 	return std::nullopt;
+}
+
+std::optional<int> IconFetcherFake::MaybeGetCachedIconIndex(const std::wstring &path) const
+{
+	UNREFERENCED_PARAMETER(path);
+
+	return std::nullopt;
+}
+
+int IconFetcherFake::GetDefaultIconIndex(PCIDLIST_ABSOLUTE pidl) const
+{
+	UNREFERENCED_PARAMETER(pidl);
+
+	return m_defaultFileIconIndex;
+}
+
+int IconFetcherFake::GetDefaultIconIndex(DefaultIconType defaultIconType) const
+{
+	UNREFERENCED_PARAMETER(defaultIconType);
+
+	return m_defaultFileIconIndex;
+}
+
+bool IconFetcherFake::HasPendingRequests() const
+{
+	return !m_pendingRequests.empty();
+}
+
+void IconFetcherFake::CompletePendingRequests()
+{
+	while (!m_pendingRequests.empty())
+	{
+		PendingRequest request = std::move(m_pendingRequests.front());
+		m_pendingRequests.pop_front();
+
+		std::optional<ShellIconInfo> result;
+
+		if (!request.stopToken.stop_requested())
+		{
+			result = { m_defaultFileIconIndex, 0 };
+		}
+
+		request.promise.set_result(result);
+	}
 }

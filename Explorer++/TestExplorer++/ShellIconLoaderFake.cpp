@@ -6,38 +6,41 @@
 #include "ShellIconLoaderFake.h"
 #include "ImageTestHelper.h"
 
-wil::unique_hbitmap ShellIconLoaderFake::LoadShellIcon(PCIDLIST_ABSOLUTE pidl, IconSize size,
-	IconUpdateCallback updateCallback)
+wil::com_ptr_nothrow<IWICBitmapSource> ShellIconLoaderFake::LoadShellIcon(PCIDLIST_ABSOLUTE pidl,
+	IconSize size, IconUpdateCallback updateCallback, std::stop_token stopToken)
 {
 	UNREFERENCED_PARAMETER(pidl);
 	UNREFERENCED_PARAMETER(size);
 
 	if (m_storeUpdateCallbacks)
 	{
-		m_updateCallbacks.push_back(updateCallback);
+		m_pendingUpdates.push_back({ std::move(updateCallback), stopToken });
 	}
+
+	m_numIconsRequested++;
 
 	return GenerateImage();
 }
 
-void ShellIconLoaderFake::SetBitmapGeneratedCallback(BitmapGeneratedCallback callback)
+int ShellIconLoaderFake::GetNumIconsRequested() const
 {
-	m_bitmapGeneratedCallback = callback;
-}
-
-void ShellIconLoaderFake::ClearBitmapGeneratedCallback()
-{
-	m_bitmapGeneratedCallback = {};
+	return m_numIconsRequested;
 }
 
 void ShellIconLoaderFake::TriggerPendingUpdateCallbacks()
 {
-	for (const auto &callback : m_updateCallbacks)
+	for (const auto &pendingUpdate : m_pendingUpdates)
 	{
-		callback(GenerateImage());
+		if (pendingUpdate.stopToken.stop_requested())
+		{
+			continue;
+		}
+
+		auto bitmap = GenerateImage();
+		pendingUpdate.callback(bitmap.get());
 	}
 
-	m_updateCallbacks.clear();
+	m_pendingUpdates.clear();
 }
 
 void ShellIconLoaderFake::SetStoreUpdateCallbacks(bool storeUpdateCallbacks)
@@ -45,15 +48,7 @@ void ShellIconLoaderFake::SetStoreUpdateCallbacks(bool storeUpdateCallbacks)
 	m_storeUpdateCallbacks = storeUpdateCallbacks;
 }
 
-wil::unique_hbitmap ShellIconLoaderFake::GenerateImage() const
+wil::com_ptr_nothrow<IWICBitmapSource> ShellIconLoaderFake::GenerateImage() const
 {
-	wil::unique_hbitmap bitmap;
-	BuildTestBitmap(10, 10, bitmap);
-
-	if (m_bitmapGeneratedCallback)
-	{
-		m_bitmapGeneratedCallback(bitmap.get());
-	}
-
-	return bitmap;
+	return BuildTestBitmap(10, 10);
 }

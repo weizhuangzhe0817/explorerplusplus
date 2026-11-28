@@ -50,21 +50,6 @@ void AppServices::SetApplicationModel(Applications::ApplicationModel *applicatio
 	Set(applicationModel);
 }
 
-AsyncIconFetcher *AppServices::GetAsyncIconFetcher()
-{
-	return Get<AsyncIconFetcher>();
-}
-
-const AsyncIconFetcher *AppServices::GetAsyncIconFetcher() const
-{
-	return Get<AsyncIconFetcher>();
-}
-
-void AppServices::SetAsyncIconFetcher(AsyncIconFetcher *asyncIconFetcher)
-{
-	Set(asyncIconFetcher);
-}
-
 BookmarkTree *AppServices::GetBookmarkTree()
 {
 	return Get<BookmarkTree>();
@@ -240,6 +225,21 @@ void AppServices::SetFeatureList(FeatureList *featureList)
 	Set(featureList);
 }
 
+FileActionHandler *AppServices::GetFileActionHandler()
+{
+	return Get<FileActionHandler>();
+}
+
+const FileActionHandler *AppServices::GetFileActionHandler() const
+{
+	return Get<FileActionHandler>();
+}
+
+void AppServices::SetFileActionHandler(FileActionHandler *fileActionHandler)
+{
+	Set(fileActionHandler);
+}
+
 FrequentLocationsModel *AppServices::GetFrequentLocationsModel()
 {
 	return Get<FrequentLocationsModel>();
@@ -268,6 +268,21 @@ const HistoryModel *AppServices::GetHistoryModel() const
 void AppServices::SetHistoryModel(HistoryModel *historyModel)
 {
 	Set(historyModel);
+}
+
+IconFetcher *AppServices::GetIconFetcher()
+{
+	return Get<IconFetcher>();
+}
+
+const IconFetcher *AppServices::GetIconFetcher() const
+{
+	return Get<IconFetcher>();
+}
+
+void AppServices::SetIconFetcher(IconFetcher *iconFetcher)
+{
+	Set(iconFetcher);
 }
 
 ModelessDialogList *AppServices::GetModelessDialogList()
@@ -389,6 +404,21 @@ const ShellBrowserEvents *AppServices::GetShellBrowserEvents() const
 void AppServices::SetShellBrowserEvents(ShellBrowserEvents *shellBrowserEvents)
 {
 	Set(shellBrowserEvents);
+}
+
+ShellIconLoader *AppServices::GetShellIconLoader()
+{
+	return Get<ShellIconLoader>();
+}
+
+const ShellIconLoader *AppServices::GetShellIconLoader() const
+{
+	return Get<ShellIconLoader>();
+}
+
+void AppServices::SetShellIconLoader(ShellIconLoader *shellIconLoader)
+{
+	Set(shellIconLoader);
 }
 
 TabEvents *AppServices::GetTabEvents()

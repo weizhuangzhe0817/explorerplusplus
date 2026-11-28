@@ -8,6 +8,7 @@
 #include <wil/com.h>
 #include <wil/resource.h>
 #include <gdiplus.h>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -29,13 +30,11 @@
 #define DisplayWindow_SetLine(hDisplay, iLine, szText)                                             \
 	SendMessage(hDisplay, DWM_SETLINE, iLine, (LPARAM) szText)
 
-#define WM_USER_DISPLAYWINDOWRESIZED (WM_APP + 100)
-
 class AcceleratorManager;
 class AppServices;
-class AsyncIconFetcher;
 class BrowserWindow;
 struct Config;
+class IconFetcher;
 class ResourceLoader;
 class WindowSubclass;
 
@@ -60,10 +59,19 @@ public:
 		Preview
 	};
 
+	enum class ResizeDimension
+	{
+		Width,
+		Height
+	};
+
+	using ResizeRequestedCallback = std::function<void(ResizeDimension dimension, int updatedSize)>;
+
 	static DisplayWindow *Create(HWND parent, Mode mode, BrowserWindow *browser,
 		AppServices *appServices, Config *config);
 
 	HWND GetHWND() const;
+	void SetResizeRequestedCallback(ResizeRequestedCallback callback);
 
 	void ExtractThumbnailImageInternal(ThumbnailEntry_t *pte);
 
@@ -102,7 +110,7 @@ private:
 	const HWND m_hwnd;
 	const Mode m_mode;
 	BrowserWindow *const m_browser;
-	AsyncIconFetcher *const m_iconFetcher;
+	IconFetcher *const m_iconFetcher;
 	Config *const m_config;
 	const AcceleratorManager *const m_acceleratorManager;
 	const ResourceLoader *const m_resourceLoader;
@@ -136,4 +144,6 @@ private:
 	BOOL m_bThumbnailExtractionFailed;
 
 	int m_xColumnFinal;
+
+	ResizeRequestedCallback m_resizeRequestedCallback;
 };

@@ -8,7 +8,6 @@
 #include "AppControllerFake.h"
 #include "AppServices.h"
 #include "ApplicationModel.h"
-#include "AsyncIconFetcherFake.h"
 #include "Bookmarks/BookmarkTree.h"
 #include "BrowserList.h"
 #include "BrowserWindowFactoryFake.h"
@@ -19,10 +18,12 @@
 #include "DriveModel.h"
 #include "DriveWatcherFake.h"
 #include "FeatureList.h"
+#include "FileActionHandlerFake.h"
 #include "FrequentLocationsModel.h"
 #include "FrequentLocationsTracker.h"
 #include "HistoryModel.h"
 #include "HistoryTracker.h"
+#include "IconFetcherFake.h"
 #include "ModelessDialogList.h"
 #include "NoOpClipboardWatcher.h"
 #include "NoOpWindowThemeManager.h"
@@ -33,6 +34,7 @@
 #include "Runtime.h"
 #include "ShellBrowser/NavigationEvents.h"
 #include "ShellBrowser/ShellBrowserEvents.h"
+#include "ShellIconLoaderFake.h"
 #include "SimulatedFileSystem.h"
 #include "SimulatedFileSystemWatcherFactory.h"
 #include "TabEvents.h"
@@ -81,7 +83,8 @@ protected:
 	ThemeManager m_themeManager;
 	NoOpWindowThemeManager m_windowThemeManager;
 	CachedIcons m_cachedIcons;
-	AsyncIconFetcherFake m_iconFetcher;
+	IconFetcherFake m_iconFetcher;
+	ShellIconLoaderFake m_shellIconLoader;
 
 	BookmarkTree m_bookmarkTree;
 	ColorRuleModel m_colorRuleModel;
@@ -100,6 +103,8 @@ protected:
 
 	DriveWatcherFake m_driveWatcher;
 	DriveModel m_driveModel;
+
+	FileActionHandlerFake m_fileActionHandler;
 
 	// Plugins
 	Plugins::PluginMenuItemsRegistry m_pluginMenuItemsRegistry;

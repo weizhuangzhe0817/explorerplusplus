@@ -4,217 +4,163 @@
 
 #include "stdafx.h"
 #include "IconFetcherImpl.h"
+#include "RuntimeHelper.h"
 #include "../Helper/CachedIcons.h"
-#include "../Helper/WindowSubclass.h"
+#include "../Helper/Pidl.h"
+#include "../Helper/ShellHelper.h"
 
-IconFetcherImpl::IconFetcherImpl(HWND hwnd, CachedIcons *cachedIcons) :
-	m_hwnd(hwnd),
-	m_cachedIcons(cachedIcons),
-	m_iconThreadPool(1, std::bind(CoInitializeEx, nullptr, COINIT_APARTMENTTHREADED),
-		CoUninitialize),
-	m_iconResultIDCounter(0)
+IconFetcherImpl::IconFetcherImpl(const Runtime *runtime, CachedIcons *cachedIcons) :
+	m_runtime(runtime),
+	m_cachedIcons(cachedIcons)
 {
 	FAIL_FAST_IF_FAILED(GetDefaultFileIconIndex(m_defaultFileIconIndex));
 	FAIL_FAST_IF_FAILED(GetDefaultFolderIconIndex(m_defaultFolderIconIndex));
-
-	m_windowSubclasses.push_back(std::make_unique<WindowSubclass>(hwnd,
-		std::bind_front(&IconFetcherImpl::OwnerWindowSubclass, this)));
 }
 
-IconFetcherImpl::~IconFetcherImpl()
+concurrencpp::lazy_result<std::optional<ShellIconInfo>> IconFetcherImpl::GetIconIndexAsync(
+	PCIDLIST_ABSOLUTE pidl, std::stop_token stopToken)
 {
-	m_iconThreadPool.clear_queue();
+	return GetIconIndexAsyncImpl(m_weakPtrFactory.GetWeakPtr(), pidl, stopToken);
 }
 
-LRESULT IconFetcherImpl::OwnerWindowSubclass(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+concurrencpp::lazy_result<std::optional<ShellIconInfo>> IconFetcherImpl::GetIconIndexAsync(
+	const std::wstring &path, std::stop_token stopToken)
 {
-	switch (msg)
+	return GetIconIndexAsyncImpl(m_weakPtrFactory.GetWeakPtr(), path, stopToken);
+}
+
+concurrencpp::lazy_result<std::optional<ShellIconInfo>> IconFetcherImpl::GetIconIndexAsyncImpl(
+	WeakPtr<IconFetcherImpl> weakSelf, IconTarget target, std::stop_token stopToken)
+{
+	auto *runtime = weakSelf->m_runtime;
+
+	co_await ResumeOnComStaThread(runtime);
+
+	if (stopToken.stop_requested())
 	{
-	case WM_APP_ICON_RESULT_READY:
-		ProcessIconResult(static_cast<int>(wParam));
-		return 0;
-		break;
+		co_return std::nullopt;
 	}
 
-	return DefSubclassProc(hwnd, msg, wParam, lParam);
-}
+	auto pidl = MaybeResolveTargetToPidl(target);
 
-void IconFetcherImpl::QueueIconTask(std::wstring_view path, Callback callback)
-{
-	int iconResultID = m_iconResultIDCounter++;
+	if (!pidl.HasValue())
+	{
+		co_return std::nullopt;
+	}
 
-	auto iconResult = m_iconThreadPool.push(
-		[this, iconResultID, copiedPath = std::wstring(path)](int id) -> std::optional<IconResult>
-		{
-			UNREFERENCED_PARAMETER(id);
+	PidlAbsolute updatedPidl;
+	HRESULT hr = UpdatePidl(pidl.Raw(), updatedPidl);
 
-			// SHGetFileInfo will fail for non-filesystem paths that are passed in
-			// as strings. For example, attempting to retrieve the icon for the
-			// recycle bin will fail if you pass the parsing path (i.e.
-			// ::{645FF040-5081-101B-9F08-00AA002F954E}). If, however, you pass the
-			// pidl, the function will succeed. Therefore, paths will always be
-			// converted to pidls first here.
-			unique_pidl_absolute pidl;
-			HRESULT hr =
-				SHParseDisplayName(copiedPath.c_str(), nullptr, wil::out_param(pidl), 0, nullptr);
+	PCIDLIST_ABSOLUTE finalPidl;
 
-			if (FAILED(hr))
-			{
-				return std::nullopt;
-			}
+	if (SUCCEEDED(hr))
+	{
+		finalPidl = updatedPidl.Raw();
+	}
+	else
+	{
+		finalPidl = pidl.Raw();
+	}
 
-			auto iconInfo = FindIconAsync(pidl.get());
-
-			if (!iconInfo)
-			{
-				return std::nullopt;
-			}
-
-			IconResult result;
-			result.iconIndex = iconInfo->iconIndex;
-			result.overlayIndex = iconInfo->overlayIndex;
-			result.path = copiedPath;
-
-			PostMessage(m_hwnd, WM_APP_ICON_RESULT_READY, iconResultID, 0);
-
-			return result;
-		});
-
-	FutureResult futureResult;
-	futureResult.callback = callback;
-	futureResult.iconResult = std::move(iconResult);
-	m_iconResults.insert({ iconResultID, std::move(futureResult) });
-}
-
-void IconFetcherImpl::QueueIconTask(PCIDLIST_ABSOLUTE pidl, Callback callback)
-{
-	int iconResultID = m_iconResultIDCounter++;
-
-	BasicItemInfo basicItemInfo;
-	basicItemInfo.pidl.reset(ILCloneFull(pidl));
-
-	auto iconResult = m_iconThreadPool.push(
-		[this, iconResultID, basicItemInfo](int id) -> std::optional<IconResult>
-		{
-			UNREFERENCED_PARAMETER(id);
-
-			// It's important that pidl is updated. Otherwise, the icon that's retrieved may be the
-			// original icon.
-			PidlAbsolute updatedPidl;
-			HRESULT hr = UpdatePidl(basicItemInfo.pidl.get(), updatedPidl);
-
-			PCIDLIST_ABSOLUTE finalPidl;
-
-			if (SUCCEEDED(hr))
-			{
-				finalPidl = updatedPidl.Raw();
-			}
-			else
-			{
-				finalPidl = basicItemInfo.pidl.get();
-			}
-
-			auto iconInfo = FindIconAsync(finalPidl);
-
-			if (!iconInfo)
-			{
-				return std::nullopt;
-			}
-
-			IconResult result;
-			result.iconIndex = iconInfo->iconIndex;
-			result.overlayIndex = iconInfo->overlayIndex;
-
-			std::wstring filePath;
-			hr = GetDisplayName(finalPidl, SHGDN_FORPARSING, filePath);
-
-			if (SUCCEEDED(hr))
-			{
-				result.path = filePath;
-			}
-
-			PostMessage(m_hwnd, WM_APP_ICON_RESULT_READY, iconResultID, 0);
-
-			return result;
-		});
-
-	FutureResult futureResult;
-	futureResult.callback = callback;
-	futureResult.iconResult = std::move(iconResult);
-	m_iconResults.insert({ iconResultID, std::move(futureResult) });
-}
-
-std::optional<ShellIconInfo> IconFetcherImpl::FindIconAsync(PCIDLIST_ABSOLUTE pidl)
-{
-	// Must use SHGFI_ICON here, rather than SHGFO_SYSICONINDEX, or else
-	// icon overlays won't be applied.
 	SHFILEINFO shfi;
-	DWORD_PTR res = SHGetFileInfo(reinterpret_cast<LPCTSTR>(pidl), 0, &shfi, sizeof(shfi),
+	DWORD_PTR res = SHGetFileInfo(reinterpret_cast<LPCTSTR>(finalPidl), 0, &shfi, sizeof(shfi),
 		SHGFI_PIDL | SHGFI_ICON | SHGFI_OVERLAYINDEX);
 
 	if (res == 0)
 	{
-		return std::nullopt;
+		co_return std::nullopt;
 	}
 
 	DestroyIcon(shfi.hIcon);
 
-	return ExtractShellIconParts(shfi.iIcon);
-}
+	co_await ResumeOnUiThread(runtime);
 
-void IconFetcherImpl::ProcessIconResult(int iconResultId)
-{
-	auto itr = m_iconResults.find(iconResultId);
-
-	if (itr == m_iconResults.end())
+	if (stopToken.stop_requested() || !weakSelf)
 	{
-		return;
+		co_return std::nullopt;
 	}
 
-	auto &futureResult = itr->second;
-	auto result = futureResult.iconResult.get();
+	std::wstring itemPath;
+	hr = GetDisplayName(finalPidl, SHGDN_FORPARSING, itemPath);
 
-	if (!result)
+	auto iconInfo = ExtractShellIconParts(shfi.iIcon);
+
+	if (SUCCEEDED(hr))
 	{
-		// Icon lookup failed.
-		return;
+		weakSelf->m_cachedIcons->AddOrUpdateIcon(itemPath, iconInfo.iconIndex);
 	}
 
-	if (!result->path.empty())
+	co_return iconInfo;
+}
+
+PidlAbsolute IconFetcherImpl::MaybeResolveTargetToPidl(const IconTarget &target)
+{
+	if (const auto *pidl = std::get_if<PidlAbsolute>(&target))
 	{
-		m_cachedIcons->AddOrUpdateIcon(result->path, result->iconIndex);
+		return *pidl;
 	}
 
-	futureResult.callback(result->iconIndex, result->overlayIndex);
+	// SHGetFileInfo will fail for non-filesystem paths that are passed in as strings. For example,
+	// attempting to retrieve the icon for the recycle bin will fail if you pass the parsing path
+	// (i.e. ::{645FF040-5081-101B-9F08-00AA002F954E}). If, however, you pass the pidl, the function
+	// will succeed. Therefore, the path will always be converted to a pidl first here.
+	PidlAbsolute pidl;
+	HRESULT hr = SHParseDisplayName(std::get<std::wstring>(target).c_str(), nullptr,
+		PidlOutParam(pidl), 0, nullptr);
+
+	if (FAILED(hr))
+	{
+		return {};
+	}
+
+	return pidl;
 }
 
-void IconFetcherImpl::ClearQueue()
+int IconFetcherImpl::GetCachedIconIndexOrDefault(PCIDLIST_ABSOLUTE pidl) const
 {
-	m_iconThreadPool.clear_queue();
-	m_iconResults.clear();
-}
-
-int IconFetcherImpl::GetCachedIconIndexOrDefault(const std::wstring &itemPath,
-	DefaultIconType defaultIconType) const
-{
-	auto cachedIconIndex = GetCachedIconIndex(itemPath);
+	auto cachedIconIndex = MaybeGetCachedIconIndex(pidl);
 
 	if (cachedIconIndex)
 	{
 		return *cachedIconIndex;
 	}
 
-	if (defaultIconType == DefaultIconType::File)
+	return GetDefaultIconIndex(pidl);
+}
+
+std::optional<int> IconFetcherImpl::MaybeGetCachedIconIndex(PCIDLIST_ABSOLUTE pidl) const
+{
+	std::wstring path;
+	HRESULT hr = GetDisplayName(pidl, SHGDN_FORPARSING, path);
+
+	if (FAILED(hr))
 	{
-		return m_defaultFileIconIndex;
+		return std::nullopt;
 	}
-	else
+
+	return MaybeGetCachedIconIndex(path);
+}
+
+std::optional<int> IconFetcherImpl::MaybeGetCachedIconIndex(const std::wstring &path) const
+{
+	return m_cachedIcons->MaybeGetIconIndex(path);
+}
+
+int IconFetcherImpl::GetDefaultIconIndex(PCIDLIST_ABSOLUTE pidl) const
+{
+	SFGAOF attributes = SFGAO_FOLDER;
+	HRESULT hr = GetItemAttributes(pidl, &attributes);
+
+	if (SUCCEEDED(hr) && WI_IsFlagSet(attributes, SFGAO_FOLDER))
 	{
 		return m_defaultFolderIconIndex;
 	}
+
+	return m_defaultFileIconIndex;
 }
 
-std::optional<int> IconFetcherImpl::GetCachedIconIndex(const std::wstring &itemPath) const
+int IconFetcherImpl::GetDefaultIconIndex(DefaultIconType defaultIconType) const
 {
-	return m_cachedIcons->MaybeGetIconIndex(itemPath);
+	return defaultIconType == DefaultIconType::File ? m_defaultFileIconIndex
+													: m_defaultFolderIconIndex;
 }

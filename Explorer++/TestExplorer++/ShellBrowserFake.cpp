@@ -9,6 +9,7 @@
 #include "ShellBrowser/PreservedShellBrowser.h"
 #include "ShellBrowser/ShellNavigationController.h"
 #include "ShellEnumeratorFake.h"
+#include "ViewModeHelper.h"
 
 ShellBrowserFake::ShellBrowserFake(BrowserWindow *browser, NavigationEvents *navigationEvents,
 	const PreservedShellBrowser &preservedShellBrowser) :
@@ -86,6 +87,22 @@ void ShellBrowserFake::SetViewMode(ViewMode viewMode)
 	m_folderSettings.viewMode = viewMode;
 }
 
+void ShellBrowserFake::CycleViewMode(ViewModeCycleDirection direction)
+{
+	ViewMode newViewMode;
+
+	if (direction == ShellBrowser::ViewModeCycleDirection::Forward)
+	{
+		newViewMode = GetNextViewMode(VIEW_MODES, m_folderSettings.viewMode);
+	}
+	else
+	{
+		newViewMode = GetPreviousViewMode(VIEW_MODES, m_folderSettings.viewMode);
+	}
+
+	SetViewMode(newViewMode);
+}
+
 std::vector<SortMode> ShellBrowserFake::GetAvailableSortModes() const
 {
 	return m_availableSortModes;
@@ -141,6 +158,16 @@ void ShellBrowserFake::SetGroupSortDirection(SortDirection direction)
 	m_folderSettings.groupSortDirection = direction;
 }
 
+bool ShellBrowserFake::GetShowHidden() const
+{
+	return m_folderSettings.showHidden;
+}
+
+void ShellBrowserFake::SetShowHidden(bool showHidden)
+{
+	m_folderSettings.showHidden = showHidden;
+}
+
 void ShellBrowserFake::SetAllColumnSets(const FolderColumns &folderColumns)
 {
 	m_folderColumns = folderColumns;
@@ -194,6 +221,10 @@ bool ShellBrowserFake::CanMergeFiles() const
 }
 
 void ShellBrowserFake::MergeFiles()
+{
+}
+
+void ShellBrowserFake::ShowLinkTarget()
 {
 }
 

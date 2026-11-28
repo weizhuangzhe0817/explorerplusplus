@@ -5,23 +5,30 @@
 #pragma once
 
 #include "ShellIconLoader.h"
+#include "../Helper/Pidl.h"
+#include "../Helper/WeakPtrFactory.h"
+#include <concurrencpp/concurrencpp.h>
 #include <wil/com.h>
-#include <commoncontrols.h>
 
 class IconFetcher;
+class Runtime;
 
 class ShellIconLoaderImpl : public ShellIconLoader
 {
 public:
-	ShellIconLoaderImpl(IconFetcher *iconFetcher);
+	ShellIconLoaderImpl(const Runtime *runtime, IconFetcher *iconFetcher);
 
-	wil::unique_hbitmap LoadShellIcon(PCIDLIST_ABSOLUTE pidl, IconSize size,
-		IconUpdateCallback updateCallback) override;
+	wil::com_ptr_nothrow<IWICBitmapSource> LoadShellIcon(PCIDLIST_ABSOLUTE pidl, IconSize size,
+		IconUpdateCallback updateCallback, std::stop_token stopToken) override;
 
 private:
-	void QueueIconUpdateTask(PCIDLIST_ABSOLUTE pidl, IconUpdateCallback updateCallback);
-	wil::unique_hbitmap GetDefaultIcon(PCIDLIST_ABSOLUTE pidl);
+	static concurrencpp::null_result RetrieveIcon(WeakPtr<ShellIconLoaderImpl> weakSelf,
+		PidlAbsolute pidl, IconUpdateCallback updateCallback, std::stop_token stopToken);
+	wil::com_ptr_nothrow<IWICBitmapSource> GetDefaultIcon(PCIDLIST_ABSOLUTE pidl);
 
+	const Runtime *const m_runtime;
 	IconFetcher *const m_iconFetcher;
 	wil::com_ptr_nothrow<IImageList> m_systemImageList;
+
+	WeakPtrFactory<ShellIconLoaderImpl> m_weakPtrFactory{ this };
 };

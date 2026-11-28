@@ -4,9 +4,12 @@
 
 #include "stdafx.h"
 #include "Bookmarks/UI/BookmarksMainMenu.h"
+#include "AppServices.h"
 #include "Bookmarks/BookmarkIconManager.h"
 #include "Bookmarks/BookmarkTree.h"
 #include "Bookmarks/UI/BookmarksMenu.h"
+#include "BrowserCommandController.h"
+#include "BrowserView.h"
 #include "BrowserWindow.h"
 #include "MainResource.h"
 #include "MenuView.h"
@@ -14,21 +17,19 @@
 #include "ResourceLoader.h"
 #include "../Helper/DpiCompatibility.h"
 
-BookmarksMainMenu::BookmarksMainMenu(MenuView *menuView,
-	const AcceleratorManager *acceleratorManager, BookmarkTree *bookmarkTree,
-	BrowserWindow *browser, IconFetcher *iconFetcher, PlatformContext *platformContext,
-	const ResourceLoader *resourceLoader) :
-	MenuBase(menuView, acceleratorManager),
-	m_bookmarkTree(bookmarkTree),
+BookmarksMainMenu::BookmarksMainMenu(MenuView *menuView, BrowserWindow *browser,
+	AppServices *appServices) :
+	MenuBase(menuView, appServices->GetAcceleratorManager()),
+	m_bookmarkTree(appServices->GetBookmarkTree()),
 	m_browser(browser),
-	m_platformContext(platformContext),
-	m_resourceLoader(resourceLoader)
+	m_platformContext(appServices->GetPlatformContext()),
+	m_resourceLoader(appServices->GetResourceLoader())
 {
 	auto &dpiCompat = DpiCompatibility::GetInstance();
-	int scaledIconSize =
-		dpiCompat.ScaleValue(m_browser->GetHWND(), GetIconPixelSizeAtDefaultDpi(IconSize::Small));
-	m_iconManager = std::make_unique<BookmarkIconManager>(resourceLoader, iconFetcher,
-		scaledIconSize, scaledIconSize);
+	int scaledIconSize = dpiCompat.ScaleValue(m_browser->GetView()->GetHWND(),
+		GetIconPixelSizeAtDefaultDpi(IconSize::Small));
+	m_iconManager = std::make_unique<BookmarkIconManager>(appServices->GetRuntime(),
+		appServices->GetIconFetcher(), m_resourceLoader, scaledIconSize, scaledIconSize);
 
 	// Note that this class builds the menu, but item selection is currently handled externally, by
 	// the main window switch.
@@ -37,13 +38,13 @@ BookmarksMainMenu::BookmarksMainMenu(MenuView *menuView,
 	// The observers set up here will result in the menu being rebuilt any time a bookmark item
 	// changes. That's somewhat broader then necessary, as only changes in Bookmarks Menu/Other
 	// Bookmarks affect the menu.
-	m_connections.push_back(bookmarkTree->bookmarkItemAddedSignal.AddObserver(
+	m_connections.push_back(m_bookmarkTree->bookmarkItemAddedSignal.AddObserver(
 		std::bind(&BookmarksMainMenu::RebuildMenu, this)));
-	m_connections.push_back(bookmarkTree->bookmarkItemUpdatedSignal.AddObserver(
+	m_connections.push_back(m_bookmarkTree->bookmarkItemUpdatedSignal.AddObserver(
 		std::bind(&BookmarksMainMenu::RebuildMenu, this)));
-	m_connections.push_back(bookmarkTree->bookmarkItemMovedSignal.AddObserver(
+	m_connections.push_back(m_bookmarkTree->bookmarkItemMovedSignal.AddObserver(
 		std::bind(&BookmarksMainMenu::RebuildMenu, this)));
-	m_connections.push_back(bookmarkTree->bookmarkItemRemovedSignal.AddObserver(
+	m_connections.push_back(m_bookmarkTree->bookmarkItemRemovedSignal.AddObserver(
 		std::bind(&BookmarksMainMenu::RebuildMenu, this)));
 }
 
@@ -65,14 +66,14 @@ void BookmarksMainMenu::BuildMenu()
 			.SetHelpText(m_resourceLoader->LoadString(IDS_BOOKMARKS_BOOKMARK_THIS_TAB_HELP_TEXT))
 			.SetAcceleratorText(GetAcceleratorTextForId(IDM_BOOKMARKS_BOOKMARK_THIS_TAB))
 			.SetSelectedCallback(
-				[this] { SendCommandToBrowser(IDM_BOOKMARKS_BOOKMARK_THIS_TAB); }));
+				[this] { ExecuteBrowserCommand(IDM_BOOKMARKS_BOOKMARK_THIS_TAB); }));
 
 	m_rootMenuView->AppendItem(
 		MenuItemParams(m_resourceLoader->LoadString(IDS_BOOKMARKS_BOOKMARK_ALL_TABS))
 			.SetHelpText(m_resourceLoader->LoadString(IDS_BOOKMARKS_BOOKMARK_ALL_TABS_HELP_TEXT))
 			.SetAcceleratorText(GetAcceleratorTextForId(IDM_BOOKMARKS_BOOKMARK_ALL_TABS))
 			.SetSelectedCallback(
-				[this] { SendCommandToBrowser(IDM_BOOKMARKS_BOOKMARK_ALL_TABS); }));
+				[this] { ExecuteBrowserCommand(IDM_BOOKMARKS_BOOKMARK_ALL_TABS); }));
 
 	m_rootMenuView->AppendItem(
 		MenuItemParams(m_resourceLoader->LoadString(IDS_BOOKMARKS_MANAGE_BOOKMARKS))
@@ -80,7 +81,8 @@ void BookmarksMainMenu::BuildMenu()
 				m_resourceLoader))
 			.SetHelpText(m_resourceLoader->LoadString(IDS_BOOKMARKS_MANAGE_BOOKMARKS_HELP_TEXT))
 			.SetAcceleratorText(GetAcceleratorTextForId(IDM_BOOKMARKS_MANAGE_BOOKMARKS))
-			.SetSelectedCallback([this] { SendCommandToBrowser(IDM_BOOKMARKS_MANAGE_BOOKMARKS); }));
+			.SetSelectedCallback(
+				[this] { ExecuteBrowserCommand(IDM_BOOKMARKS_MANAGE_BOOKMARKS); }));
 
 	auto *bookmarksMenuFolder = m_bookmarkTree->GetBookmarksMenuFolder();
 
@@ -109,7 +111,7 @@ void BookmarksMainMenu::BuildMenu()
 	}
 }
 
-void BookmarksMainMenu::SendCommandToBrowser(WORD id)
+void BookmarksMainMenu::ExecuteBrowserCommand(int command)
 {
-	SendMessage(m_browser->GetHWND(), WM_COMMAND, MAKEWPARAM(id, 0), 0);
+	m_browser->GetCommandController()->ExecuteCommand(command);
 }

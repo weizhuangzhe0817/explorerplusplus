@@ -18,7 +18,8 @@
 #include "ViewModes.h"
 #include "../Helper/ClipboardHelper.h"
 #include "../Helper/FileOperations.h"
-#include "../Helper/ShellDropTargetWindow.h"
+#include "../Helper/ScopedStopSource.h"
+#include "../Helper/ShellDropTargetDelegate.h"
 #include "../Helper/ShellHelper.h"
 #include "../Helper/WeakPtr.h"
 #include "../Helper/WeakPtrFactory.h"
@@ -43,15 +44,13 @@ class AcceleratorManager;
 class AppServices;
 struct BasicItemInfo_t;
 class BrowserWindow;
-class CachedIcons;
 class ClipboardStore;
 struct Config;
-class FileActionHandler;
-class IconFetcher;
 class NavigationRequest;
 struct PreservedShellBrowser;
 class ResourceLoader;
 class Runtime;
+class ScopedDropTargetRegistration;
 class ShellBrowserEvents;
 class ShellEnumeratorImpl;
 class ShellNavigationController;
@@ -65,16 +64,16 @@ typedef struct
 
 class ShellBrowserImpl :
 	public ShellBrowser,
-	public ShellDropTargetWindow<int>,
 	public BrowserCommandTarget,
+	private ShellDropTargetDelegate<int>,
 	private boost::noncopyable
 {
 public:
 	ShellBrowserImpl(const PreservedShellBrowser &preservedShellBrowser, BrowserWindow *browser,
-		AppServices *appServices, HINSTANCE resourceInstance, FileActionHandler *fileActionHandler);
+		AppServices *appServices, HINSTANCE resourceInstance);
 	ShellBrowserImpl(const PidlAbsolute &initialPidl, const FolderSettings &folderSettings,
 		const FolderColumns *initialColumns, BrowserWindow *browser, AppServices *appServices,
-		HINSTANCE resourceInstance, FileActionHandler *fileActionHandler);
+		HINSTANCE resourceInstance);
 	~ShellBrowserImpl();
 
 	HWND GetListView() const;
@@ -84,6 +83,7 @@ public:
 	ShellNavigationController *GetNavigationController() const override;
 	ViewMode GetViewMode() const override;
 	void SetViewMode(ViewMode viewMode) override;
+	void CycleViewMode(ViewModeCycleDirection direction) override;
 	std::vector<SortMode> GetAvailableSortModes() const override;
 	SortMode GetSortMode() const override;
 	void SetSortMode(SortMode sortMode) override;
@@ -95,6 +95,8 @@ public:
 	void SetGroupMode(SortMode groupMode) override;
 	SortDirection GetGroupSortDirection() const override;
 	void SetGroupSortDirection(SortDirection direction) override;
+	bool GetShowHidden() const override;
+	void SetShowHidden(bool showHidden) override;
 	void SetAllColumnSets(const FolderColumns &folderColumns) override;
 	const FolderColumns &GetAllColumnSets() const override;
 	bool IsAutoArrangeEnabled() const override;
@@ -107,6 +109,7 @@ public:
 	void SplitFile() override;
 	bool CanMergeFiles() const override;
 	void MergeFiles() override;
+	void ShowLinkTarget() override;
 	void SelectAllItems() override;
 	void InvertSelection() override;
 	bool CanStartWildcardSelection(SelectionType selectionType) const override;
@@ -130,10 +133,6 @@ public:
 	WeakPtr<ShellBrowserImpl> GetWeakPtr();
 
 	/* Get/Set current state. */
-	int GetUniqueFolderId() const;
-	void CycleViewMode(bool cycleForward);
-	bool GetShowHidden() const;
-	void SetShowHidden(bool showHidden);
 	int GetNumItems() const;
 	int GetNumSelectedFiles() const;
 	int GetNumSelectedFolders() const;
@@ -155,13 +154,8 @@ public:
 	void SelectItems(const std::vector<PidlAbsolute> &pidls);
 	uint64_t GetTotalDirectorySize();
 	uint64_t GetSelectionSize();
-	int LocateFileItemIndex(const TCHAR *szFileName) const;
 	bool InVirtualFolder() const;
 	HRESULT CopyItemsToClipboard(const std::vector<PidlAbsolute> &items, ClipboardAction action);
-	void PasteShortcut();
-	void PasteHardLinks();
-	void PasteSymLinks();
-	void OnInternalPaste(const ClipboardOperations::PastedItems &pastedItems);
 	void StartRenamingItems(const std::vector<PidlAbsolute> &items);
 
 	int CALLBACK SortTemporary(LPARAM lParam1, LPARAM lParam2);
@@ -310,6 +304,8 @@ private:
 		into the listview. */
 		std::vector<AwaitingAdd_t> awaitingAddList;
 
+		std::unique_ptr<ScopedStopSource> m_iconStopSource = std::make_unique<ScopedStopSource>();
+
 		// Directory monitoring
 		std::unique_ptr<DirectoryWatcher> directoryWatcher;
 		std::unique_ptr<DirectoryWatcher> rootDirectoryWatcher;
@@ -359,8 +355,7 @@ private:
 	static const UINT WM_APP_INFO_TIP_READY = WM_APP + 152;
 
 	ShellBrowserImpl(const FolderSettings &folderSettings, const FolderColumns *initialColumns,
-		BrowserWindow *browser, AppServices *appServices, HINSTANCE resourceInstance,
-		FileActionHandler *fileActionHandler);
+		BrowserWindow *browser, AppServices *appServices, HINSTANCE resourceInstance);
 
 	static HWND CreateListView(HWND parent);
 	void InitializeListView();
@@ -577,6 +572,8 @@ private:
 	std::optional<int> GetItemGroupId(int index);
 
 	/* Listview icons. */
+	concurrencpp::null_result RetrieveIcon(WeakPtr<ShellBrowserImpl> weakSelf, PidlAbsolute pidl,
+		int internalIndex);
 	void ProcessIconResult(int internalIndex, int iconIndex, int overlayIndex);
 
 	/* Thumbnails view. */
@@ -602,8 +599,13 @@ private:
 	void UpdateCurrentClipboardObject(wil::com_ptr_nothrow<IDataObject> clipboardDataObject);
 	void OnClipboardUpdate();
 	void RestoreStateOfCutItems();
+	void Paste();
+	void PasteShortcut();
+	void PasteHardLinks();
+	void PasteSymLinks();
+	void SelectPastedItems(const ClipboardOperations::PastedItems &pastedItems);
 
-	// ShellDropTargetWindow
+	// ShellDropTargetDelegate
 	int GetDropTargetItem(const POINT &pt) override;
 	unique_pidl_absolute GetPidlForTargetItem(int targetItem) override;
 	IUnknown *GetSiteForTargetItem(PCIDLIST_ABSOLUTE targetItemPidl) override;
@@ -619,6 +621,7 @@ private:
 
 	/* Miscellaneous. */
 	BOOL CompareVirtualFolders(UINT uFolderCSIDL) const;
+	int LocateFileItemIndex(const TCHAR *szFileName) const;
 	int LocateFileItemInternalIndex(const TCHAR *szFileName) const;
 	std::optional<int> GetItemIndexForPidl(PCIDLIST_ABSOLUTE pidl) const;
 	std::optional<int> GetItemInternalIndexForPidl(PCIDLIST_ABSOLUTE pidl) const;
@@ -638,7 +641,6 @@ private:
 	const HCURSOR m_progressCursor;
 
 	ScopedBrowserCommandTarget m_commandTarget;
-	FileActionHandler *m_fileActionHandler;
 
 	std::vector<std::unique_ptr<WindowSubclass>> m_windowSubclasses;
 	std::vector<boost::signals2::scoped_connection> m_connections;
@@ -660,9 +662,6 @@ private:
 	std::unordered_map<int, std::future<ColumnResult_t>> m_columnResults;
 	int m_columnResultIDCounter;
 
-	std::unique_ptr<IconFetcher> m_iconFetcher;
-	CachedIcons *m_cachedIcons;
-
 	ctpl::thread_pool m_thumbnailThreadPool;
 	std::unordered_map<int, std::future<std::optional<ThumbnailResult_t>>> m_thumbnailResults;
 	int m_thumbnailResultIDCounter;
@@ -675,14 +674,6 @@ private:
 	const HINSTANCE m_resourceInstance;
 	AcceleratorManager *const m_acceleratorManager;
 	bool m_folderVisited = false;
-	int m_iFolderIcon;
-	int m_iFileIcon;
-
-	/* Stores a unique index for each folder.
-	This may be needed so that folders can be
-	told apart when adding files from directory
-	modification. */
-	int m_uniqueFolderId;
 
 	ShellBrowserEvents *const m_shellBrowserEvents;
 	const Config *const m_config;
@@ -713,6 +704,7 @@ private:
 	std::vector<std::wstring> m_cutFileNames;
 
 	/* Drag and drop related data. */
+	std::unique_ptr<ScopedDropTargetRegistration> m_dropTargetRegistration;
 	winrt::com_ptr<ServiceProvider> m_dropServiceProvider;
 	std::vector<PidlAbsolute> m_draggedItems;
 	POINT m_ptDraggedOffset;
@@ -720,5 +712,5 @@ private:
 
 	DestroyedSignal m_destroyedSignal;
 
-	WeakPtrFactory<ShellBrowserImpl> m_weakPtrFactory;
+	WeakPtrFactory<ShellBrowserImpl> m_weakPtrFactory{ this };
 };

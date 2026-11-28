@@ -6,7 +6,7 @@
 #include "BrowserWindowFakeView.h"
 
 BrowserWindowFakeView::BrowserWindowFakeView(const RECT &bounds) :
-	ViewBase(CreateBrowserWindow(bounds)),
+	BrowserView(CreateBrowserWindow(bounds)),
 	m_ownedWindow(GetHWND())
 {
 }
@@ -50,4 +50,19 @@ void BrowserWindowFakeView::RegisterBrowserWindowClass()
 	windowClass.style = 0;
 	auto atom = RegisterClass(&windowClass);
 	CHECK(atom);
+}
+
+MainToolbarView *BrowserWindowFakeView::GetMainToolbarView() const
+{
+	return nullptr;
+}
+
+AddressBarView *BrowserWindowFakeView::GetAddressBarView() const
+{
+	return nullptr;
+}
+
+void BrowserWindowFakeView::FocusNextWindow(FocusChangeDirection direction)
+{
+	UNREFERENCED_PARAMETER(direction);
 }

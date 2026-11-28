@@ -8,16 +8,12 @@
 #include "BrowserCommands.h"
 #include "BrowserList.h"
 #include "BrowserPaneView.h"
-#include "BrowserView.h"
 #include "Config.h"
 #include "DestroyFilesDialog.h"
-#include "DisplayWindow/DisplayWindow.h"
 #include "FeatureList.h"
 #include "FoldersPaneView.h"
 #include "MainRebarView.h"
 #include "MainResource.h"
-#include "ModelessDialogHelper.h"
-#include "OptionsDialog.h"
 #include "PlatformContext.h"
 #include "Runtime.h"
 #include "SelectColumnsDialog.h"
@@ -32,6 +28,8 @@
 #include "TabBarBackingView.h"
 #include "../Helper/BulkClipboardWriter.h"
 #include "../Helper/DpiCompatibility.h"
+#include "../Helper/Helper.h"
+#include "../Helper/ListViewHelper.h"
 #include "../Helper/PidlHelper.h"
 #include "../Helper/ShellHelper.h"
 #include "../Helper/WindowHelper.h"
@@ -103,7 +101,7 @@ void Explorerplusplus::OpenItem(PCIDLIST_ABSOLUTE pidlItem,
 void Explorerplusplus::OpenShortcutItem(PCIDLIST_ABSOLUTE pidlItem,
 	OpenFolderDisposition openFolderDisposition)
 {
-	unique_pidl_absolute target;
+	PidlAbsolute target;
 	HRESULT hr = MaybeResolveLinkTarget(m_hwnd, pidlItem, target);
 
 	if (FAILED(hr))
@@ -116,7 +114,7 @@ void Explorerplusplus::OpenShortcutItem(PCIDLIST_ABSOLUTE pidlItem,
 	bool openAsFolder = false;
 
 	SFGAOF targetAttributes = SFGAO_FOLDER | SFGAO_STREAM;
-	hr = GetItemAttributes(target.get(), &targetAttributes);
+	hr = GetItemAttributes(target.Raw(), &targetAttributes);
 
 	if (SUCCEEDED(hr))
 	{
@@ -133,7 +131,7 @@ void Explorerplusplus::OpenShortcutItem(PCIDLIST_ABSOLUTE pidlItem,
 		// This is a shortcut to a folder item or container file. In either case, it should be
 		// opened here, rather than being opened via the shell (since opening the shortcut via the
 		// shell will result in the item being opened in the default file manager).
-		OpenFolderItem(target.get(), openFolderDisposition);
+		OpenFolderItem(target.Raw(), openFolderDisposition);
 	}
 	else
 	{
@@ -340,7 +338,7 @@ void Explorerplusplus::UpdateLayout()
 	// Since the display area is indicated to start at (0, 0), displayRect.top will contain the
 	// height of the tab control above the display area.
 	RECT displayRect = { 0, 0, 0, 0 };
-	TabCtrl_AdjustRect(GetActivePane()->GetTabBar()->GetHWND(), true, &displayRect);
+	TabCtrl_AdjustRect(GetActivePane()->GetTabBar()->GetView()->GetHWND(), true, &displayRect);
 	int tabWindowHeight = std::abs(displayRect.top);
 
 	indentTop = indentRebar;
@@ -387,7 +385,7 @@ void Explorerplusplus::UpdateLayout()
 	SetWindowPos(m_view.GetBrowserPaneView()->GetTabBarBackingView()->GetHWND(), nullptr,
 		tabBackingLeft, tabTop, tabBackingWidth, tabWindowHeight, showFlags);
 
-	SetWindowPos(GetActivePane()->GetTabBar()->GetHWND(), nullptr, 0, 0, tabBackingWidth,
+	SetWindowPos(GetActivePane()->GetTabBar()->GetView()->GetHWND(), nullptr, 0, 0, tabBackingWidth,
 		tabWindowHeight, SWP_SHOWWINDOW | SWP_NOZORDER);
 
 	int foldersPaneTop;
@@ -473,91 +471,6 @@ void Explorerplusplus::UpdateLayout()
 	CHECK(res);
 }
 
-void Explorerplusplus::OnDisplayWindowResized(WPARAM wParam)
-{
-	if (m_config->displayWindowVertical.get())
-	{
-		m_displayWindowWidth = LOWORD(wParam);
-	}
-	else
-	{
-		m_displayWindowHeight = HIWORD(wParam);
-	}
-
-	UpdateLayout();
-}
-
-/* Cycle through the current views. */
-void Explorerplusplus::OnToolbarViews()
-{
-	Tab &selectedTab = GetActivePane()->GetTabBar()->GetSelectedTab();
-	selectedTab.GetShellBrowserImpl()->CycleViewMode(true);
-}
-
-void Explorerplusplus::OnAppCommand(UINT cmd)
-{
-	switch (cmd)
-	{
-	case APPCOMMAND_BROWSER_BACKWARD:
-		/* This will cancel any menu that may be shown
-		at the moment. */
-		SendMessage(m_hwnd, WM_CANCELMODE, 0, 0);
-		m_commandController.ExecuteCommand(IDM_GO_BACK);
-		break;
-
-	case APPCOMMAND_BROWSER_FORWARD:
-		SendMessage(m_hwnd, WM_CANCELMODE, 0, 0);
-		m_commandController.ExecuteCommand(IDM_GO_FORWARD);
-		break;
-
-	case APPCOMMAND_BROWSER_HOME:
-		m_commandController.ExecuteCommand(IDA_HOME);
-		break;
-
-	case APPCOMMAND_BROWSER_FAVORITES:
-		break;
-
-	case APPCOMMAND_BROWSER_REFRESH:
-		SendMessage(m_hwnd, WM_CANCELMODE, 0, 0);
-		m_commandController.ExecuteCommand(IDM_VIEW_REFRESH);
-		break;
-
-	case APPCOMMAND_BROWSER_SEARCH:
-		m_commandController.ExecuteCommand(IDM_TOOLS_SEARCH);
-		break;
-
-	case APPCOMMAND_CLOSE:
-		m_commandController.ExecuteCommand(IDM_FILE_CLOSETAB);
-		break;
-
-	case APPCOMMAND_CUT:
-		m_commandController.ExecuteCommand(IDM_EDIT_CUT);
-		break;
-
-	case APPCOMMAND_COPY:
-		m_commandController.ExecuteCommand(IDM_EDIT_COPY);
-		break;
-
-	case APPCOMMAND_HELP:
-		m_commandController.ExecuteCommand(IDM_HELP_ONLINE_DOCUMENTATION);
-		break;
-
-	case APPCOMMAND_NEW:
-		break;
-
-	case APPCOMMAND_PASTE:
-		OnPaste();
-		break;
-
-	case APPCOMMAND_UNDO:
-		m_fileActionHandler.Undo();
-		break;
-
-	case APPCOMMAND_REDO:
-		break;
-	}
-}
-
 void Explorerplusplus::CopyColumnInfoToClipboard()
 {
 	const auto &currentColumns = m_pActiveShellBrowser->GetCurrentColumnSet();
@@ -626,18 +539,6 @@ ShellBrowserImpl *Explorerplusplus::GetActiveShellBrowserImpl() const
 	return m_pActiveShellBrowser;
 }
 
-TabBar *Explorerplusplus::GetTabBar() const
-{
-	return GetActivePane()->GetTabBar();
-}
-
-void Explorerplusplus::OnShowHiddenFiles()
-{
-	Tab &tab = GetActivePane()->GetTabBar()->GetSelectedTab();
-	tab.GetShellBrowserImpl()->SetShowHidden(!tab.GetShellBrowserImpl()->GetShowHidden());
-	tab.GetShellBrowserImpl()->GetNavigationController()->Refresh();
-}
-
 void Explorerplusplus::FocusActiveTab()
 {
 	Tab &selectedTab = GetActivePane()->GetTabBar()->GetSelectedTab();
@@ -686,70 +587,46 @@ void Explorerplusplus::OnDestroyFiles()
 	destroyFilesDialog->ShowModalDialog();
 }
 
-void Explorerplusplus::OnShowOptions()
-{
-	CreateOrSwitchToModelessDialog(m_appServices->GetModelessDialogList(), L"OptionsDialog",
-		[this]
-		{
-			return OptionsDialog::Create(m_resourceLoader, m_hwnd,
-				m_appServices->GetAppController(), m_config, m_appServices->GetDarkModeManager(),
-				m_appServices->GetWindowThemeManager(), this);
-		});
-}
-
-void Explorerplusplus::OnResolveLink()
-{
-	TCHAR szFullFileName[MAX_PATH];
-	TCHAR szPath[MAX_PATH];
-	HRESULT hr;
-	int iItem;
-
-	iItem = ListView_GetNextItem(m_hActiveListView, -1, LVNI_FOCUSED);
-
-	if (iItem != -1)
-	{
-		std::wstring shortcutFileName = m_pActiveShellBrowser->GetItemFullName(iItem);
-
-		hr = FileOperations::ResolveLink(m_hwnd, 0, shortcutFileName.c_str(), szFullFileName,
-			std::size(szFullFileName));
-
-		if (hr == S_OK)
-		{
-			/* Strip the filename, just leaving the path component. */
-			StringCchCopy(szPath, std::size(szPath), szFullFileName);
-			PathRemoveFileSpec(szPath);
-
-			Tab &newTab = GetActivePane()->GetTabBar()->CreateNewTab(szPath, { .selected = true });
-
-			if (newTab.GetShellBrowser()->GetDirectoryPath() == szPath)
-			{
-				wil::com_ptr_nothrow<IShellFolder> parent;
-				hr = SHBindToObject(nullptr, newTab.GetShellBrowser()->GetDirectory().Raw(),
-					nullptr, IID_PPV_ARGS(&parent));
-
-				if (hr == S_OK)
-				{
-					auto *filename = PathFindFileName(szFullFileName);
-					assert(filename != szFullFileName);
-
-					PidlAbsolute pidl;
-					hr = CreateSimplePidl(filename, pidl, parent.get());
-
-					if (SUCCEEDED(hr))
-					{
-						m_pActiveShellBrowser->SelectItems({ pidl.Raw() });
-					}
-				}
-			}
-
-			SetFocus(m_hActiveListView);
-		}
-	}
-}
-
 void Explorerplusplus::OnSelectColumns()
 {
 	auto *selectColumnsDialog = SelectColumnsDialog::Create(m_resourceLoader, m_hwnd,
 		GetActivePane()->GetTabBar()->GetSelectedTab().GetShellBrowserImpl());
 	selectColumnsDialog->ShowModalDialog();
+}
+
+int Explorerplusplus::HighlightSimilarFiles(HWND ListView) const
+{
+	BOOL bSimilarTypes;
+	int iSelected;
+	int nItems;
+	int nSimilar = 0;
+	int i = 0;
+
+	iSelected = ListView_GetNextItem(ListView, -1, LVNI_SELECTED);
+
+	if (iSelected == -1)
+		return -1;
+
+	std::wstring testFile = m_pActiveShellBrowser->GetItemFullName(iSelected);
+
+	nItems = ListView_GetItemCount(ListView);
+
+	for (i = 0; i < nItems; i++)
+	{
+		std::wstring fullFileName = m_pActiveShellBrowser->GetItemFullName(i);
+
+		bSimilarTypes = CompareFileTypes(fullFileName.c_str(), testFile.c_str());
+
+		if (bSimilarTypes)
+		{
+			ListViewHelper::SelectItem(ListView, i, true);
+			nSimilar++;
+		}
+		else
+		{
+			ListViewHelper::SelectItem(ListView, i, false);
+		}
+	}
+
+	return nSimilar;
 }

@@ -5,9 +5,9 @@
 #include "stdafx.h"
 #include "TabBar.h"
 #include "AppServices.h"
-#include "AsyncIconFetcher.h"
 #include "BrowserWindow.h"
 #include "Config.h"
+#include "IconFetcher.h"
 #include "PopupMenuView.h"
 #include "PreservedTab.h"
 #include "RuntimeHelper.h"
@@ -40,7 +40,7 @@ class TabBarItem : public TabViewItem
 {
 public:
 	TabBarItem(Tab *tab, TabEvents *tabEvents, ShellBrowserEvents *shellBrowserEvents,
-		NavigationEvents *navigationEvents, const Runtime *runtime, AsyncIconFetcher *iconFetcher,
+		NavigationEvents *navigationEvents, const Runtime *runtime, IconFetcher *iconFetcher,
 		TabBarViewImageListManager *imageListManager) :
 		m_tab(tab),
 		m_runtime(runtime),
@@ -164,7 +164,7 @@ private:
 
 	Tab *const m_tab;
 	const Runtime *const m_runtime;
-	AsyncIconFetcher *const m_iconFetcher;
+	IconFetcher *const m_iconFetcher;
 	TabBarViewImageListManager *const m_imageListManager;
 	mutable std::optional<int> m_iconIndex;
 	mutable std::unique_ptr<ScopedStopSource> m_scopedStopSource;
@@ -177,17 +177,17 @@ private:
 
 TabBar::TabBar(TabBarView *view, BrowserWindow *browser, ShellBrowserFactory *shellBrowserFactory,
 	AppServices *appServices) :
-	ShellDropTargetWindow(view->GetHWND()),
 	m_view(view),
 	m_browser(browser),
 	m_shellBrowserFactory(shellBrowserFactory),
 	m_appServices(appServices),
 	m_tabEvents(appServices->GetTabEvents()),
-	m_timerManager(m_hwnd),
+	m_timerManager(view->GetHWND()),
 	m_config(appServices->GetConfig()),
 	m_iPreviousTabSelectionId(-1)
 {
 	m_view->SetDelegate(this);
+	m_view->EnableDropTarget(this);
 }
 
 void TabBar::OnTabDoubleClicked(Tab *tab, const MouseEvent &event)
@@ -209,7 +209,7 @@ void TabBar::OnTabMiddleClicked(Tab *tab, const MouseEvent &event)
 
 void TabBar::OnTabRightClicked(Tab *tab, const MouseEvent &event)
 {
-	PopupMenuView popupMenu(m_hwnd, m_browser);
+	PopupMenuView popupMenu(m_view->GetHWND(), m_browser);
 	TabContextMenu menu(&popupMenu, m_appServices->GetAcceleratorManager(), tab->GetWeakPtr(), this,
 		m_tabEvents, m_appServices->GetResourceLoader());
 	popupMenu.Show(event.ptScreen);
@@ -359,7 +359,7 @@ Tab &TabBar::SetUpNewTab(Tab &tab, NavigateParams &navigateParams, const TabSett
 	auto tabItem =
 		std::make_unique<TabBarItem>(&tab, m_tabEvents, m_appServices->GetShellBrowserEvents(),
 			m_appServices->GetNavigationEvents(), m_appServices->GetRuntime(),
-			m_appServices->GetAsyncIconFetcher(), m_view->GetImageListManager());
+			m_appServices->GetIconFetcher(), m_view->GetImageListManager());
 	tabItem->SetDoubleClickedCallback(std::bind_front(&TabBar::OnTabDoubleClicked, this, &tab));
 	tabItem->SetMiddleClickedCallback(std::bind_front(&TabBar::OnTabMiddleClicked, this, &tab));
 	tabItem->SetRightClickedCallback(std::bind_front(&TabBar::OnTabRightClicked, this, &tab));
@@ -637,16 +637,10 @@ void TabBar::OnSelectionChanged()
 int TabBar::GetDropTargetItem(const POINT &pt)
 {
 	POINT ptClient = pt;
-	BOOL res = ScreenToClient(m_hwnd, &ptClient);
+	auto res = ScreenToClient(m_view->GetHWND(), &ptClient);
+	CHECK(res);
 
-	if (!res)
-	{
-		return -1;
-	}
-
-	TCHITTESTINFO hitTestInfo;
-	hitTestInfo.pt = ptClient;
-	return TabCtrl_HitTest(m_hwnd, &hitTestInfo);
+	return m_view->MaybeGetIndexOfTabAtPoint(ptClient).value_or(-1);
 }
 
 unique_pidl_absolute TabBar::GetPidlForTargetItem(int targetItem)
@@ -703,44 +697,21 @@ void TabBar::UpdateUiForTargetItem(int targetItem)
 void TabBar::ScrollTabControlForDrop(const POINT &pt)
 {
 	POINT ptClient = pt;
-	BOOL res = ScreenToClient(m_hwnd, &ptClient);
+	auto res = ScreenToClient(m_view->GetHWND(), &ptClient);
+	CHECK(res);
 
-	if (!res)
+	auto direction = m_view->MaybeGetScrollDirectionForDrag(ptClient);
+
+	if (!direction)
 	{
-		return;
-	}
-
-	RECT rc;
-	res = GetClientRect(m_hwnd, &rc);
-
-	if (!res)
-	{
-		return;
-	}
-
-	UINT dpi = DpiCompatibility::GetInstance().GetDpiForWindow(m_hwnd);
-	std::optional<TabView::ScrollDirection> scrollDirection;
-
-	if (ptClient.x < MulDiv(DROP_SCROLL_MARGIN_X_96DPI, dpi, USER_DEFAULT_SCREEN_DPI))
-	{
-		scrollDirection = TabView::ScrollDirection::Left;
-	}
-	else if (ptClient.x
-		> (rc.right - MulDiv(DROP_SCROLL_MARGIN_X_96DPI, dpi, USER_DEFAULT_SCREEN_DPI)))
-	{
-		scrollDirection = TabView::ScrollDirection::Right;
-	}
-
-	if (!scrollDirection)
-	{
+		m_dropTargetContext->scrollDirection.reset();
 		m_dropTargetContext->scrollTimer.Stop();
 		return;
 	}
 
-	if (!m_dropTargetContext->scrollDirection
-		|| scrollDirection != *m_dropTargetContext->scrollDirection)
+	if (direction != m_dropTargetContext->scrollDirection)
 	{
-		m_dropTargetContext->scrollDirection = scrollDirection;
+		m_dropTargetContext->scrollDirection = direction;
 		m_dropTargetContext->scrollTimer.Start(1s, std::bind(&TabBar::OnDropScrollTimer, this));
 	}
 }

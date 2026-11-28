@@ -7,27 +7,21 @@
 #include "ApplicationExecutorImpl.h"
 #include "BrowserCommandController.h"
 #include "BrowserPane.h"
-#include "BrowserView.h"
+#include "BrowserViewImpl.h"
 #include "BrowserWindow.h"
-#include "CoreInterface.h"
-#include "IconFetcherImpl.h"
+#include "DisplayWindow/DisplayWindow.h"
 #include "LayoutDefaults.h"
 #include "Literals.h"
 #include "ShellBrowser/ShellBrowserFactoryImpl.h"
-#include "ShellIconLoaderImpl.h"
 #include "Tab.h"
 #include "TaskbarTabManager.h"
 #include "WindowStorage.h"
 #include "../Helper/ClipboardHelper.h"
-#include "../Helper/FileActionHandler.h"
 #include "../Helper/WeakPtr.h"
 #include "../Helper/WeakPtrFactory.h"
 #include <boost/signals2.hpp>
 #include <concurrencpp/concurrencpp.h>
 #include <optional>
-
-/* Sent when a folder size calculation has finished. */
-#define WM_APP_FOLDERSIZECOMPLETED WM_APP + 3
 
 class AcceleratorManager;
 class AddressBar;
@@ -35,7 +29,6 @@ class AppServices;
 class BookmarksToolbar;
 class BrowserList;
 struct Config;
-class DisplayWindow;
 class DrivesToolbar;
 class FeatureList;
 class FoldersPane;
@@ -66,14 +59,15 @@ class ApplicationToolbar;
 
 }
 
-class Explorerplusplus : public BrowserWindow, public CoreInterface
+class Explorerplusplus : public BrowserWindow
 {
 public:
 	static Explorerplusplus *Create(const WindowStorageData &storageData, AppServices *appServices,
 		HINSTANCE resourceInstance);
 
 	// BrowserWindow
-	HWND GetHWND() const override;
+	BrowserView *GetView() override;
+	const BrowserView *GetView() const override;
 	BrowserCommandController *GetCommandController() override;
 	BrowserPane *GetActivePane() const override;
 	TabBar *GetActiveTabBar() override;
@@ -97,8 +91,6 @@ public:
 	ShellBrowser *GetActiveShellBrowser() override;
 
 	const ShellBrowser *GetActiveShellBrowser() const override;
-	void StartMainToolbarCustomization() override;
-	std::optional<std::wstring> RequestMenuHelpText(HMENU menu, UINT id) const override;
 	WindowStorageData GetStorageData() const override;
 	bool IsActive() const override;
 	void Activate() override;
@@ -108,9 +100,7 @@ public:
 	// MenuHelpTextHost
 	void NotifyTopLevelMenuShown() override;
 	void NotifyTopLevelMenuClosed() override;
-	void MenuItemSelected(HMENU menu, WORD indexOrId, UINT flags) override;
-	boost::signals2::connection AddMenuHelpTextRequestObserver(
-		const MenuHelpTextRequestSignal::slot_type &observer) override;
+	void SetMenuHelpText(const std::wstring &text) override;
 
 private:
 	static const int DISPLAY_WINDOW_MINIMUM_WIDTH = 70_px;
@@ -130,26 +120,6 @@ private:
 	static const UINT_PTR LISTVIEW_ITEM_CHANGED_TIMER_ID = 100001;
 	static const UINT LISTVIEW_ITEM_CHANGED_TIMEOUT = 50;
 
-	struct DWFolderSizeCompletion
-	{
-		ULARGE_INTEGER liFolderSize;
-		int uId;
-		int iTabId;
-	};
-
-	struct DWFolderSize
-	{
-		int uId;
-		int iTabId;
-		BOOL bValid;
-	};
-
-	struct FolderSizeExtraInfo
-	{
-		void *pContainer;
-		int uId;
-	};
-
 	Explorerplusplus(const WindowStorageData &storageData, AppServices *appServices,
 		HINSTANCE resourceInstance);
 	~Explorerplusplus();
@@ -160,44 +130,31 @@ private:
 
 	/* Main window message handlers. */
 	LRESULT CommandHandler(HWND hwnd, HWND control, UINT id, UINT notificationCode);
-	LRESULT HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT id, UINT notificationCode);
+	LRESULT HandleMenuOrToolbarButtonOrAccelerator(UINT id, UINT notificationCode);
 	LRESULT HandleControlNotification(HWND hwnd, UINT notificationCode);
-	LRESULT CALLBACK NotifyHandler(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 	void Initialize(const WindowStorageData &storageData);
 	void InitializeMainMenu();
-	void InitializeDisplayWindow();
+	void CreateDisplayWindow();
+	void OnDisplayWindowResizeRequested(DisplayWindow::ResizeDimension dimension, int updatedSize);
 	void InitializeTabObservers();
 	void OnTabPreRemoval(const Tab &tab, int index);
 	void OnTabRemoved(const Tab &tab);
 	void CreateFolderControls();
-	void OnFoldersPaneResized(int newWidth);
+	void OnFoldersPaneResizeRequested(int updatedWidth);
 	bool OnActivate(int activationState, bool minimized);
 	void OnSize(UINT state);
 	static concurrencpp::null_result ScheduleUpdateLayout(WeakPtr<Explorerplusplus> self,
 		Runtime *runtime);
 	void UpdateLayout();
-	void OnAppCommand(UINT cmd);
 	void OnDirectoryContentsChanged(const ShellBrowser *shellBrowser);
 
 	/* Main menu handlers. */
 	void OnNewTab();
 	void OnCloneWindow();
-	void OnPaste();
-	void OnPasteShortcut();
-	void OnResolveLink();
-	void OnShowHiddenFiles();
 	void OnSelectColumns();
 	void OnDestroyFiles();
-	void OnShowOptions();
 
 	int HighlightSimilarFiles(HWND ListView) const;
-
-	/* Main toolbar-specific handlers. */
-	void OnToolbarViews();
-
-	/* ListView private message handlers. */
-	LRESULT OnListViewKeyDown(LPARAM lParam);
-	void OnListViewPaste();
 
 	/* Tabs. */
 	void InitializeTabs();
@@ -225,18 +182,11 @@ private:
 	void UpdateWindowStates(const Tab &tab);
 
 	void OpenShortcutItem(PCIDLIST_ABSOLUTE pidlItem, OpenFolderDisposition openFolderDisposition);
-
 	void OpenFolderItem(PCIDLIST_ABSOLUTE pidlItem,
 		OpenFolderDisposition openFolderDisposition = OpenFolderDisposition::CurrentTab);
-
 	void OpenDirectoryInNewWindow(PCIDLIST_ABSOLUTE pidlDirectory);
 
-	/* File selection tests. */
-	BOOL CanPaste(PasteType pasteType) const override;
-	PidlAbsolute MaybeGetFocusedDirectory() const;
-
 	/* Display window. */
-	void OnDisplayWindowResized(WPARAM wParam);
 	void UpdateDisplayWindow(const Tab &tab);
 	void UpdateDisplayWindowForZeroFiles(const Tab &tab);
 	void UpdateDisplayWindowForOneFile(const Tab &tab);
@@ -245,14 +195,7 @@ private:
 	/* Columns. */
 	void CopyColumnInfoToClipboard();
 
-	/* CoreInterface methods. */
-	ShellBrowserImpl *GetActiveShellBrowserImpl() const override;
-	TabBar *GetTabBar() const override;
-
-	static void FolderSizeCallbackStub(int nFolders, int nFiles, PULARGE_INTEGER lTotalFolderSize,
-		LPVOID pData);
-	void FolderSizeCallback(FolderSizeExtraInfo *pfsei, int nFolders, int nFiles,
-		PULARGE_INTEGER lTotalFolderSize);
+	ShellBrowserImpl *GetActiveShellBrowserImpl() const;
 
 	bool ConfirmClose();
 	void BeginShutdown();
@@ -269,16 +212,13 @@ private:
 	ShellBrowserEvents *const m_shellBrowserEvents;
 	NavigationEvents *const m_navigationEvents;
 	const ResourceLoader *const m_resourceLoader;
-	BrowserView m_view;
+	BrowserViewImpl m_view;
 	HWND m_hwnd;
 	BrowserCommandController m_commandController;
 
 	/** Internal state. **/
 	HWND m_lastActiveWindow;
 	bool m_bShowTabBar;
-
-	// Undo support.
-	FileActionHandler m_fileActionHandler;
 
 #if DCHECK_IS_ON()
 	bool m_performingLayout = false;
@@ -293,7 +233,6 @@ private:
 	std::unique_ptr<MainMenu> m_mainMenu;
 
 	int m_numTopLevelMenusActive = 0;
-	MenuHelpTextRequestSignal m_menuHelpTextRequestSignal;
 
 	// Treeview
 	std::unique_ptr<FoldersPane> m_foldersPane;
@@ -311,25 +250,6 @@ private:
 	std::unique_ptr<WindowSubclass> m_mainWindowSubclass;
 	std::vector<boost::signals2::scoped_connection> m_connections;
 
-	// IconFetcher retrieves file icons in a background thread. A queue of requests is maintained
-	// and that queue is cleared when the instance is destroyed. However, any current request that's
-	// running in the background thread will continue to run and the main thread will wait for it to
-	// finish.
-	// This, however, could cause problems if the IconFetcher instance is held by an object that
-	// only exists for a specific period of time. For example, if the instance were being managed by
-	// the manage bookmark dialog, and the dialog was closed, the instance would be destroyed and
-	// the main thread would wait for any operation in the background thread to finish. That could
-	// then cause the application to appear to hang.
-	// Since this class exists for the entire lifetime of the application, it means that the
-	// IconFetcher instance will only be destroyed at application shutdown and that's the only point
-	// at which the main thread will wait. While the application is running, the most that would
-	// happen is that the process of retrieving other icons would be delayed.
-	// Ideally, it would be better to cancel operations that are running in the background thread,
-	// but as far as I'm aware, it's not possible to cancel SHGetFileInfo (which is what's
-	// ultimately used to retrieve the icons).
-	IconFetcherImpl m_iconFetcher;
-	ShellIconLoaderImpl m_shellIconLoader;
-
 	// Main rebar
 	std::unique_ptr<MainRebar> m_mainRebar;
 	std::unique_ptr<MainToolbar> m_mainToolbar;
@@ -339,10 +259,6 @@ private:
 	std::unique_ptr<Applications::ApplicationToolbar> m_applicationToolbar;
 
 	Applications::ApplicationExecutorImpl m_applicationExecutor;
-
-	/* Display window folder sizes. */
-	std::list<DWFolderSize> m_DWFolderSizes;
-	int m_iDWFolderSizeUniqueId;
 
 	WeakPtrFactory<Explorerplusplus> m_weakPtrFactory{ this };
 };

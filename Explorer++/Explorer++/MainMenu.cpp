@@ -7,9 +7,9 @@
 #include "AppServices.h"
 #include "Bookmarks/UI/BookmarksMainMenu.h"
 #include "BrowserCommandController.h"
+#include "BrowserView.h"
 #include "BrowserWindow.h"
 #include "Config.h"
-#include "CoreInterface.h"
 #include "FeatureList.h"
 #include "FrequentLocationsMenu.h"
 #include "HistoryMenu.h"
@@ -28,34 +28,29 @@
 #include "ToolbarOptionsMenu.h"
 #include "ToolsMenu.h"
 #include "ViewsMenu.h"
-#include "../Helper/FileActionHandler.h"
 #include "../Helper/ProcessHelper.h"
 #include "../Helper/ShellHelper.h"
 
-MainMenu::MainMenu(MenuView *menuView, BrowserWindow *browser, AppServices *appServices,
-	ShellIconLoader *shellIconLoader, IconFetcher *iconFetcher,
-	const FileActionHandler *fileActionHandler, CoreInterface *coreInterface) :
+MainMenu::MainMenu(MenuView *menuView, BrowserWindow *browser, AppServices *appServices) :
 	MenuBase(menuView, appServices->GetAcceleratorManager()),
 	m_browser(browser),
 	m_config(appServices->GetConfig()),
 	m_clipboardStore(appServices->GetPlatformContext()->GetClipboardStore()),
-	m_fileActionHandler(fileActionHandler),
-	m_resourceLoader(appServices->GetResourceLoader()),
-	m_coreInterface(coreInterface)
+	m_resourceLoader(appServices->GetResourceLoader())
 {
-	BuildMenu(browser, appServices, shellIconLoader, iconFetcher);
+	BuildMenu(browser, appServices);
 }
 
-void MainMenu::BuildMenu(BrowserWindow *browser, AppServices *appServices,
-	ShellIconLoader *shellIconLoader, IconFetcher *iconFetcher)
+void MainMenu::BuildMenu(BrowserWindow *browser, AppServices *appServices)
 {
-	BuildFileMenu(appServices->GetTabRestorer(), appServices->GetFeatureList(), shellIconLoader);
+	BuildFileMenu(appServices->GetTabRestorer(), appServices->GetFeatureList(),
+		appServices->GetShellIconLoader());
 	BuildEditMenu();
 	BuildSelectionMenu();
 	BuildViewMenu(browser, appServices);
 	BuildActionsMenu();
-	BuildGoMenu(browser, appServices, shellIconLoader);
-	BuildBookmarksMenu(browser, appServices, iconFetcher);
+	BuildGoMenu(browser, appServices);
+	BuildBookmarksMenu(browser, appServices);
 	BuildToolsMenu(browser, appServices->GetFeatureList(),
 		appServices->GetPluginMenuItemsRegistry());
 	BuildWindowMenu();
@@ -224,8 +219,7 @@ void MainMenu::BuildActionsMenu()
 	AppendItem(menuView, IDM_ACTIONS_DESTROYFILES, IDS_ACTIONS_DESTROYFILES);
 }
 
-void MainMenu::BuildGoMenu(BrowserWindow *browser, AppServices *appServices,
-	ShellIconLoader *shellIconLoader)
+void MainMenu::BuildGoMenu(BrowserWindow *browser, AppServices *appServices)
 {
 	auto *menuView = AppendSubMenu(m_rootMenuView, IDS_GO_POPUP);
 
@@ -234,6 +228,8 @@ void MainMenu::BuildGoMenu(BrowserWindow *browser, AppServices *appServices,
 	AppendItem(menuView, IDM_GO_UP, IDS_GO_UP);
 
 	menuView->AppendSeparator();
+
+	auto *shellIconLoader = appServices->GetShellIconLoader();
 
 	auto *historySubMenuView = AppendSubMenu(menuView, IDS_GO_HISTORY_POPUP);
 	m_childMenus.push_back(std::make_unique<HistoryMenu>(historySubMenuView, m_acceleratorManager,
@@ -327,14 +323,11 @@ void MainMenu::AppendGoMenuItem(MenuView *goMenuView, WORD id, const PidlAbsolut
 			.SetSelectedCallback([this, id] { SendCommandToBrowser(id); }));
 }
 
-void MainMenu::BuildBookmarksMenu(BrowserWindow *browser, AppServices *appServices,
-	IconFetcher *iconFetcher)
+void MainMenu::BuildBookmarksMenu(BrowserWindow *browser, AppServices *appServices)
 {
 	auto *menuView = AppendSubMenu(m_rootMenuView, IDS_BOOKMARKS_POPUP);
 
-	m_childMenus.push_back(std::make_unique<BookmarksMainMenu>(menuView, m_acceleratorManager,
-		appServices->GetBookmarkTree(), browser, iconFetcher, appServices->GetPlatformContext(),
-		m_resourceLoader));
+	m_childMenus.push_back(std::make_unique<BookmarksMainMenu>(menuView, browser, appServices));
 }
 
 void MainMenu::BuildToolsMenu(BrowserWindow *browser, const FeatureList *featureList,
@@ -693,8 +686,13 @@ MenuItemEnabledCallback MainMenu::MaybeGetEnabledCallback(WORD id) const
 	case IDM_FILE_DELETEPERMANENTLY:
 	case IDM_FILE_RENAME:
 	case IDM_FILE_PROPERTIES:
+	case IDM_EDIT_UNDO:
 	case IDM_EDIT_CUT:
 	case IDM_EDIT_COPY:
+	case IDM_EDIT_PASTE:
+	case IDM_EDIT_PASTESHORTCUT:
+	case IDM_EDIT_PASTEHARDLINK:
+	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
 	case IDM_EDIT_COPYTOFOLDER:
 	case IDM_EDIT_MOVETOFOLDER:
 	case IDM_EDIT_SELECTNONE:
@@ -722,33 +720,6 @@ MenuItemEnabledCallback MainMenu::MaybeGetEnabledCallback(WORD id) const
 
 			return shellBrowser->GetNumSelected() > 0
 				&& (shellBrowser->GetViewMode() == ViewMode::Details);
-		};
-
-	case IDM_EDIT_UNDO:
-		return [this]
-		{
-			return m_fileActionHandler->CanUndo();
-		};
-
-	case IDM_EDIT_PASTE:
-		return [this]
-		{
-			return m_coreInterface->CanPaste(PasteType::Normal);
-		};
-
-	case IDM_EDIT_PASTESHORTCUT:
-		return [this]
-		{
-			return m_coreInterface->CanPaste(PasteType::Shortcut);
-		};
-
-	case IDM_EDIT_PASTEHARDLINK:
-	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
-		return [this]
-		{
-			const auto *shellBrowser = m_browser->GetActiveShellBrowser();
-			return ClipboardOperations::CanPasteLinkInDirectory(m_clipboardStore,
-				shellBrowser->GetDirectory().Raw());
 		};
 
 	case IDM_EDIT_RESOLVELINK:
@@ -819,5 +790,5 @@ MenuItemCheckedCallback MainMenu::MaybeGetCheckedCallback(WORD id) const
 
 void MainMenu::SendCommandToBrowser(WORD id)
 {
-	SendMessage(m_browser->GetHWND(), WM_COMMAND, MAKEWPARAM(id, 0), 0);
+	SendMessage(m_browser->GetView()->GetHWND(), WM_COMMAND, MAKEWPARAM(id, 0), 0);
 }

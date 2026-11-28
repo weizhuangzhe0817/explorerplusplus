@@ -6,6 +6,7 @@
 #include "App.h"
 #include "AppInfo.h"
 #include "Bookmarks/BookmarkTree.h"
+#include "BrowserView.h"
 #include "BrowserWindow.h"
 #include "ColorRuleModel.h"
 #include "ColorRuleModelFactory.h"
@@ -15,6 +16,7 @@
 #include "DriveEnumeratorImpl.h"
 #include "ExitCode.h"
 #include "FileSystemWatcher.h"
+#include "FmtWrapper.h"
 #include "JumpListHelper.h"
 #include "LanguageHelper.h"
 #include "MainResource.h"
@@ -34,7 +36,6 @@
 #include "../Helper/CachedIcons.h"
 #include "../Helper/Helper.h"
 #include "../Helper/ProcessHelper.h"
-#include <fmt/format.h>
 #include <fmt/xchar.h>
 #include <filesystem>
 
@@ -54,6 +55,7 @@ App::App(const CommandLine::Settings *commandLineSettings) :
 	m_windowThemeManager(&m_darkModeManager, m_themeManager.GetDarkModeColorProvider()),
 	m_cachedIcons(MAX_CACHED_ICONS),
 	m_iconFetcher(&m_runtime, &m_cachedIcons),
+	m_shellIconLoader(&m_runtime, &m_iconFetcher),
 	m_colorRuleModel(ColorRuleModelFactory::Create()),
 	m_processManager(&m_browserList),
 	m_tabList(&m_tabEvents),
@@ -291,7 +293,6 @@ void App::SetUpAppServices()
 	m_appServices.SetAcceleratorManager(&m_acceleratorManager);
 	m_appServices.SetAppController(this);
 	m_appServices.SetApplicationModel(&m_applicationModel);
-	m_appServices.SetAsyncIconFetcher(&m_iconFetcher);
 	m_appServices.SetBookmarkTree(m_bookmarkTree.get());
 	m_appServices.SetBrowserList(&m_browserList);
 	m_appServices.SetBrowserWindowFactory(m_browserWindowFactory.get());
@@ -304,8 +305,10 @@ void App::SetUpAppServices()
 	m_appServices.SetDirectoryWatcherFactory(&m_directoryWatcherFactory);
 	m_appServices.SetDriveModel(&m_driveModel);
 	m_appServices.SetFeatureList(&m_featureList);
+	m_appServices.SetFileActionHandler(&m_fileActionHandler);
 	m_appServices.SetFrequentLocationsModel(&m_frequentLocationsModel);
 	m_appServices.SetHistoryModel(&m_historyModel);
+	m_appServices.SetIconFetcher(&m_iconFetcher);
 	m_appServices.SetModelessDialogList(&m_modelessDialogList);
 	m_appServices.SetNavigationEvents(&m_navigationEvents);
 	m_appServices.SetPlatformContext(&m_platformContext);
@@ -314,6 +317,7 @@ void App::SetUpAppServices()
 	m_appServices.SetResourceLoader(m_resourceLoader.get());
 	m_appServices.SetRuntime(&m_runtime);
 	m_appServices.SetShellBrowserEvents(&m_shellBrowserEvents);
+	m_appServices.SetShellIconLoader(&m_shellIconLoader);
 	m_appServices.SetTabEvents(&m_tabEvents);
 	m_appServices.SetTabList(&m_tabList);
 	m_appServices.SetTabRestorer(&m_tabRestorer);
@@ -353,9 +357,9 @@ bool App::MaybeTranslateAccelerator(MSG *msg)
 {
 	for (auto *browser : m_browserList.GetList())
 	{
-		if (IsChild(browser->GetHWND(), msg->hwnd))
+		if (IsChild(browser->GetView()->GetHWND(), msg->hwnd))
 		{
-			return TranslateAccelerator(browser->GetHWND(),
+			return TranslateAccelerator(browser->GetView()->GetHWND(),
 				m_acceleratorManager.GetAcceleratorTable(), msg);
 		}
 	}
@@ -415,7 +419,7 @@ bool App::ConfirmExit()
 	std::wstring message =
 		fmt::format(fmt::runtime(m_resourceLoader->LoadString(IDS_CLOSE_ALL_WINDOWS)),
 			fmt::arg(L"num_windows", numWindows));
-	int response = MessageBox(browser->GetHWND(), message.c_str(), AppInfo::NAME,
+	int response = MessageBox(browser->GetView()->GetHWND(), message.c_str(), AppInfo::NAME,
 		MB_ICONINFORMATION | MB_YESNO);
 
 	if (response == IDNO)

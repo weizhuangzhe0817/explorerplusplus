@@ -49,22 +49,13 @@
     <ClCompile Include="SearchDialog.cpp">
       <Filter>Dialogs</Filter>
     </ClCompile>
-    <ClCompile Include="EventSwitcher.cpp">
-      <Filter>Core</Filter>
-    </ClCompile>
     <ClCompile Include="Explorer++.cpp">
-      <Filter>Core</Filter>
-    </ClCompile>
-    <ClCompile Include="ListViewHandler.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="MainWndSwitch.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="MsgHandler.cpp">
-      <Filter>Core</Filter>
-    </ClCompile>
-    <ClCompile Include="IDropFilesCallback.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="stdafx.cpp">
@@ -102,9 +93,6 @@
     </ClCompile>
     <ClCompile Include="ShellBrowser\ViewModes.cpp">
       <Filter>ShellBrowser</Filter>
-    </ClCompile>
-    <ClCompile Include="FileSelectionTests.cpp">
-      <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="ScriptingDialog.cpp">
       <Filter>Dialogs</Filter>
@@ -211,7 +199,7 @@
     <ClCompile Include="Bookmarks\UI\ManageBookmarksDialog.cpp">
       <Filter>Bookmarks\UI</Filter>
     </ClCompile>
-    <ClCompile Include="Bookmarks\UI\BookmarkDropTargetWindow.cpp">
+    <ClCompile Include="Bookmarks\UI\BookmarkDropTargetDelegate.cpp">
       <Filter>Bookmarks\UI</Filter>
     </ClCompile>
     <ClCompile Include="Bookmarks\BookmarkRegistryStorage.cpp">
@@ -421,9 +409,6 @@
     <ClCompile Include="LabelEditHandler.cpp">
       <Filter>Core</Filter>
     </ClCompile>
-    <ClCompile Include="IconFetcherImpl.cpp">
-      <Filter>Core</Filter>
-    </ClCompile>
     <ClCompile Include="OneShotTimerManager.cpp">
       <Filter>Core</Filter>
     </ClCompile>
@@ -505,7 +490,7 @@
     <ClCompile Include="RuntimeHelper.cpp">
       <Filter>Async</Filter>
     </ClCompile>
-    <ClCompile Include="AsyncIconFetcherImpl.cpp">
+    <ClCompile Include="IconFetcherImpl.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="StartupCommandLineProcessor.cpp">
@@ -808,7 +793,7 @@
     <ClCompile Include="AppServices.cpp">
       <Filter>App</Filter>
     </ClCompile>
-    <ClCompile Include="BrowserView.cpp">
+    <ClCompile Include="BrowserViewImpl.cpp">
       <Filter>Browser\UI\Views</Filter>
     </ClCompile>
     <ClCompile Include="DarkModeManager.cpp">
@@ -982,6 +967,9 @@
     <ClCompile Include="ShellItemContextMenuHelper.cpp">
       <Filter>Menus\UI\Shell Context Menu</Filter>
     </ClCompile>
+    <ClCompile Include="CustomDropHelper.cpp">
+      <Filter>Data Exchange</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Bookmarks\BookmarkHelper.h">
@@ -1001,9 +989,6 @@
     </ClInclude>
     <ClInclude Include="FilterDialog.h">
       <Filter>Dialogs</Filter>
-    </ClInclude>
-    <ClInclude Include="IDropFilesCallback.h">
-      <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="MergeFilesDialog.h">
       <Filter>Dialogs</Filter>
@@ -1122,9 +1107,6 @@
     <ClInclude Include="ViewModeHelper.h">
       <Filter>Core</Filter>
     </ClInclude>
-    <ClInclude Include="CoreInterface.h">
-      <Filter>Core</Filter>
-    </ClInclude>
     <ClInclude Include="ResourceHelper.h">
       <Filter>Core</Filter>
     </ClInclude>
@@ -1197,7 +1179,7 @@
     <ClInclude Include="Bookmarks\UI\ManageBookmarksDialog.h">
       <Filter>Bookmarks\UI</Filter>
     </ClInclude>
-    <ClInclude Include="Bookmarks\UI\BookmarkDropTargetWindow.h">
+    <ClInclude Include="Bookmarks\UI\BookmarkDropTargetDelegate.h">
       <Filter>Bookmarks\UI</Filter>
     </ClInclude>
     <ClInclude Include="Bookmarks\BookmarkRegistryStorage.h">
@@ -1428,12 +1410,6 @@
     <ClInclude Include="LabelEditHandler.h">
       <Filter>Core</Filter>
     </ClInclude>
-    <ClInclude Include="IconFetcher.h">
-      <Filter>Core</Filter>
-    </ClInclude>
-    <ClInclude Include="IconFetcherImpl.h">
-      <Filter>Core</Filter>
-    </ClInclude>
     <ClInclude Include="ShellBrowser\ShellBrowser.h">
       <Filter>ShellBrowser</Filter>
     </ClInclude>
@@ -1539,7 +1515,7 @@
     <ClInclude Include="RuntimeHelper.h">
       <Filter>Async</Filter>
     </ClInclude>
-    <ClInclude Include="AsyncIconFetcherImpl.h">
+    <ClInclude Include="IconFetcherImpl.h">
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="ExitCode.h">
@@ -1929,7 +1905,7 @@
     <ClInclude Include="AppServices.h">
       <Filter>App</Filter>
     </ClInclude>
-    <ClInclude Include="BrowserView.h">
+    <ClInclude Include="BrowserViewImpl.h">
       <Filter>Browser\UI\Views</Filter>
     </ClInclude>
     <ClInclude Include="AppController.h">
@@ -1938,7 +1914,7 @@
     <ClInclude Include="DarkModeManager.h">
       <Filter>Dark Mode Support</Filter>
     </ClInclude>
-    <ClInclude Include="AsyncIconFetcher.h">
+    <ClInclude Include="IconFetcher.h">
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="WindowThemeManager.h">
@@ -2144,6 +2120,15 @@
     </ClInclude>
     <ClInclude Include="ShellItemContextMenuHelper.h">
       <Filter>Menus\UI\Shell Context Menu</Filter>
+    </ClInclude>
+    <ClInclude Include="BrowserView.h">
+      <Filter>Browser\UI\Views</Filter>
+    </ClInclude>
+    <ClInclude Include="FmtWrapper.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="CustomDropHelper.h">
+      <Filter>Data Exchange</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

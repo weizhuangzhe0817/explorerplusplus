@@ -14,11 +14,11 @@
 #include "ItemData.h"
 #include "LabelEditHandler.h"
 #include "MainResource.h"
-#include "NavigateParams.h"
 #include "NewMenuClient.h"
 #include "PopupMenuView.h"
 #include "ResourceHelper.h"
 #include "ResourceLoader.h"
+#include "RuntimeHelper.h"
 #include "SelectColumnsDialog.h"
 #include "ServiceProvider.h"
 #include "ShellBackgroundContextMenu.h"
@@ -32,6 +32,7 @@
 #include "../Helper/Helper.h"
 #include "../Helper/ListViewHelper.h"
 #include "../Helper/MenuHelper.h"
+#include "../Helper/ScopedDropTargetRegistration.h"
 #include "../Helper/ShellHelper.h"
 #include "../Helper/WinRTBaseWrapper.h"
 #include <boost/range/adaptor/transformed.hpp>
@@ -162,6 +163,10 @@ LRESULT ShellBrowserImpl::ListViewProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
 	case WM_APP_INFO_TIP_READY:
 		ProcessInfoTipResult(static_cast<int>(wParam));
+		break;
+
+	case WM_DESTROY:
+		m_dropTargetRegistration.reset();
 		break;
 	}
 
@@ -403,7 +408,8 @@ bool ShellBrowserImpl::OnMouseWheel(int xPos, int yPos, int delta, UINT keys)
 		// the view once.
 		for (int i = 0; i < abs(delta / WHEEL_DELTA); i++)
 		{
-			CycleViewMode(delta > 0);
+			CycleViewMode(
+				delta > 0 ? ViewModeCycleDirection::Forward : ViewModeCycleDirection::Backward);
 		}
 
 		return true;
@@ -638,33 +644,41 @@ void ShellBrowserImpl::OnListViewGetDisplayInfo(LPARAM lParam)
 	if ((plvItem->mask & LVIF_IMAGE) == LVIF_IMAGE)
 	{
 		const ItemInfo_t &itemInfo = m_itemInfoMap.at(internalIndex);
-		auto cachedIconIndex = m_cachedIcons->MaybeGetIconIndex(itemInfo.parsingName);
 
-		if (cachedIconIndex)
-		{
-			// Note that only the icon is set here. Any overlay will be added by the icon retrieval
-			// task (scheduled below).
-			plvItem->iImage = *cachedIconIndex;
-		}
-		else
-		{
-			if ((itemInfo.wfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-				== FILE_ATTRIBUTE_DIRECTORY)
-			{
-				plvItem->iImage = m_iFolderIcon;
-			}
-			else
-			{
-				plvItem->iImage = m_iFileIcon;
-			}
-		}
+		auto *iconFetcher = m_appServices->GetIconFetcher();
 
-		m_iconFetcher->QueueIconTask(itemInfo.pidlComplete.Raw(),
-			[this, internalIndex](int iconIndex, int overlayIndex)
-			{ ProcessIconResult(internalIndex, iconIndex, overlayIndex); });
+		// Note that only the icon is set here. Any overlay will be added by the icon retrieval task
+		// (scheduled below).
+		plvItem->iImage = iconFetcher->GetCachedIconIndexOrDefault(itemInfo.pidlComplete.Raw());
+
+		RetrieveIcon(m_weakPtrFactory.GetWeakPtr(), itemInfo.pidlComplete, internalIndex);
 	}
 
 	plvItem->mask |= LVIF_DI_SETITEM;
+}
+
+concurrencpp::null_result ShellBrowserImpl::RetrieveIcon(WeakPtr<ShellBrowserImpl> weakSelf,
+	PidlAbsolute pidl, int internalIndex)
+{
+	auto *runtime = weakSelf->m_appServices->GetRuntime();
+	auto iconFetcher = weakSelf->m_appServices->GetIconFetcher();
+	auto stopToken = weakSelf->m_directoryState.m_iconStopSource->GetToken();
+
+	auto iconInfo = co_await iconFetcher->GetIconIndexAsync(pidl.Raw(), stopToken);
+
+	if (!iconInfo)
+	{
+		co_return;
+	}
+
+	co_await ResumeOnUiThread(runtime);
+
+	if (stopToken.stop_requested() || !weakSelf)
+	{
+		co_return;
+	}
+
+	weakSelf->ProcessIconResult(internalIndex, iconInfo->iconIndex, iconInfo->overlayIndex);
 }
 
 void ShellBrowserImpl::ProcessIconResult(int internalIndex, int iconIndex, int overlayIndex)
@@ -925,7 +939,6 @@ void ShellBrowserImpl::OnListViewKeyDown(const NMLVKEYDOWN *lvKeyDown)
 		}
 		break;
 
-	case VK_INSERT:
 	case 'C':
 		if (IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_SHIFT) && !IsKeyDown(VK_MENU))
 		{
@@ -941,6 +954,13 @@ void ShellBrowserImpl::OnListViewKeyDown(const NMLVKEYDOWN *lvKeyDown)
 		}
 		break;
 
+	case 'V':
+		if (IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_SHIFT) && !IsKeyDown(VK_MENU))
+		{
+			Paste();
+		}
+		break;
+
 	case 'X':
 		if (IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_SHIFT) && !IsKeyDown(VK_MENU))
 		{
@@ -951,7 +971,18 @@ void ShellBrowserImpl::OnListViewKeyDown(const NMLVKEYDOWN *lvKeyDown)
 	case 'Z':
 		if (IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_SHIFT) && !IsKeyDown(VK_MENU))
 		{
-			m_fileActionHandler->Undo();
+			m_appServices->GetFileActionHandler()->Undo();
+		}
+		break;
+
+	case VK_INSERT:
+		if (IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_SHIFT) && !IsKeyDown(VK_MENU))
+		{
+			CopySelectedItemsToClipboard(ClipboardAction::Copy);
+		}
+		else if (!IsKeyDown(VK_CONTROL) && IsKeyDown(VK_SHIFT) && !IsKeyDown(VK_MENU))
+		{
+			Paste();
 		}
 		break;
 

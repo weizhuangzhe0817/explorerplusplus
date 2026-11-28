@@ -4,13 +4,18 @@
 
 #pragma once
 
-#include "ViewBase.h"
+#include "BrowserView.h"
 #include <wil/resource.h>
 
-class BrowserWindowFakeView : public ViewBase
+class BrowserWindowFakeView : public BrowserView
 {
 public:
 	BrowserWindowFakeView(const RECT &bounds);
+
+	// BrowserView
+	MainToolbarView *GetMainToolbarView() const override;
+	AddressBarView *GetAddressBarView() const override;
+	void FocusNextWindow(FocusChangeDirection direction) override;
 
 private:
 	static constexpr wchar_t CLASS_NAME[] = L"TestExplorer++BrowserWindowClass";

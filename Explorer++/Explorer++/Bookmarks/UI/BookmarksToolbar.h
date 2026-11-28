@@ -5,12 +5,13 @@
 #pragma once
 
 #include "Bookmarks/BookmarkItem.h"
-#include "Bookmarks/UI/BookmarkDropTargetWindow.h"
+#include "Bookmarks/UI/BookmarkDropTargetDelegate.h"
 #include "ToolbarBase.h"
 #include <boost/signals2.hpp>
 #include <memory>
 #include <vector>
 
+class AppServices;
 class BookmarkIconManager;
 class BookmarksToolbarView;
 class BookmarkTree;
@@ -19,13 +20,12 @@ class IconFetcher;
 struct MouseEvent;
 class PlatformContext;
 class ResourceLoader;
+class Runtime;
 
-class BookmarksToolbar : public ToolbarBase, private BookmarkDropTargetWindow
+class BookmarksToolbar : public ToolbarBase, private BookmarkDropTargetDelegate
 {
 public:
-	BookmarksToolbar(BookmarksToolbarView *view, BrowserWindow *browser,
-		const AcceleratorManager *acceleratorManager, const ResourceLoader *resourceLoader,
-		IconFetcher *iconFetcher, BookmarkTree *bookmarkTree, PlatformContext *platformContext);
+	BookmarksToolbar(BookmarksToolbarView *view, BrowserWindow *browser, AppServices *appServices);
 	~BookmarksToolbar();
 
 	BookmarksToolbar(const BookmarksToolbar &) = delete;
@@ -49,7 +49,7 @@ private:
 	// main portion of the button.
 	static constexpr double FOLDER_CENTRAL_RECT_INDENT_PERCENTAGE = 0.2;
 
-	void Initialize(IconFetcher *iconFetcher, const ResourceLoader *resourceLoader);
+	void Initialize(const Runtime *runtime, IconFetcher *iconFetcher);
 	void AddBookmarkItems();
 	void AddBookmarkItem(BookmarkItem *bookmarkItem, size_t index);
 
@@ -66,7 +66,7 @@ private:
 
 	void OnButtonDragStarted(BookmarkItem *bookmarkItem);
 
-	// BookmarkDropTargetWindow
+	// BookmarkDropTargetDelegate
 	DropLocation GetDropLocation(const POINT &pt) override;
 	void UpdateUiForDropLocation(const DropLocation &dropLocation) override;
 	void ResetDropUiState() override;

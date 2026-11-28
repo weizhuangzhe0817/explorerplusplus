@@ -13,6 +13,7 @@
 #include "../Helper/Controls.h"
 #include "../Helper/DoubleBufferedPaint.h"
 #include "../Helper/DpiCompatibility.h"
+#include "../Helper/ImageHelper.h"
 #include "../Helper/LayoutHelper.h"
 #include "../Helper/ScopedDCState.h"
 #include "../Helper/TabHelper.h"
@@ -718,9 +719,9 @@ void TabView::UpdateDpiDependentResources()
 		ImageList_Create(iconWidth, iconHeight, ILC_COLOR32 | ILC_MASK, 1, 0));
 	CHECK(m_closeIconImageList);
 
-	wil::unique_hbitmap closeIcon =
-		m_resourceLoader->LoadBitmapFromPNGAndScale(Icon::CloseButton, iconWidth, iconHeight);
-	m_closeIconImageIndex = ImageList_Add(m_closeIconImageList.get(), closeIcon.get(), nullptr);
+	auto closeIcon = m_resourceLoader->LoadBitmap(Icon::CloseButton, iconWidth, iconHeight);
+	m_closeIconImageIndex =
+		ImageHelper::AddBitmapToImageList(m_closeIconImageList.get(), closeIcon.get());
 	CHECK_NE(m_closeIconImageIndex, -1);
 
 	m_horizontalPadding = dpiCompat.GetSystemMetricsForDpi(SM_CXEDGE, dpi) * 3;
@@ -1019,10 +1020,10 @@ RECT TabView::GetTabRect(int index) const
 	return tabRect;
 }
 
-std::optional<int> TabView::MaybeGetIndexOfTabAtPoint(const POINT &pt) const
+std::optional<int> TabView::MaybeGetIndexOfTabAtPoint(const POINT &ptClient) const
 {
 	TCHITTESTINFO hitTestInfo = {};
-	hitTestInfo.pt = pt;
+	hitTestInfo.pt = ptClient;
 	int index = TabCtrl_HitTest(GetHWND(), &hitTestInfo);
 
 	if (index < 0)
@@ -1031,6 +1032,27 @@ std::optional<int> TabView::MaybeGetIndexOfTabAtPoint(const POINT &pt) const
 	}
 
 	return index;
+}
+
+std::optional<TabView::ScrollDirection> TabView::MaybeGetScrollDirectionForDrag(
+	const POINT &ptClient) const
+{
+	RECT clientRect;
+	auto res = GetClientRect(GetHWND(), &clientRect);
+	CHECK(res);
+
+	int margin = DpiCompatibility::GetInstance().ScaleValue(GetHWND(), DROP_SCROLL_MARGIN_X_96DPI);
+
+	if (ptClient.x < margin)
+	{
+		return ScrollDirection::Left;
+	}
+	else if (ptClient.x >= clientRect.right - margin)
+	{
+		return ScrollDirection::Right;
+	}
+
+	return std::nullopt;
 }
 
 void TabView::OnFontUpdated()

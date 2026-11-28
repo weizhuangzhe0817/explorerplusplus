@@ -37,6 +37,7 @@ public:
 	ShellNavigationController *GetNavigationController() const override;
 	ViewMode GetViewMode() const override;
 	void SetViewMode(ViewMode viewMode) override;
+	void CycleViewMode(ViewModeCycleDirection direction) override;
 	std::vector<SortMode> GetAvailableSortModes() const override;
 	SortMode GetSortMode() const override;
 	void SetSortMode(SortMode sortMode) override;
@@ -48,6 +49,8 @@ public:
 	void SetGroupMode(SortMode groupMode) override;
 	SortDirection GetGroupSortDirection() const override;
 	void SetGroupSortDirection(SortDirection direction) override;
+	bool GetShowHidden() const override;
+	void SetShowHidden(bool showHidden) override;
 	void SetAllColumnSets(const FolderColumns &folderColumns) override;
 	const FolderColumns &GetAllColumnSets() const override;
 	bool IsAutoArrangeEnabled() const override;
@@ -60,6 +63,7 @@ public:
 	void SplitFile() override;
 	bool CanMergeFiles() const override;
 	void MergeFiles() override;
+	void ShowLinkTarget() override;
 	void SelectAllItems() override;
 	void InvertSelection() override;
 	bool CanStartWildcardSelection(SelectionType selectionType) const override;

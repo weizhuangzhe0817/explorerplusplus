@@ -5,9 +5,9 @@
 #include "stdafx.h"
 #include "DataExchangeHelper.h"
 #include "DragDropHelper.h"
-#include "GdiplusHelper.h"
+#include "GraphicsFactories.h"
 #include "Helper.h"
-#include "ScopedBitmapLock.h"
+#include "ImageHelper.h"
 #include "UniqueVariableSizeStruct.h"
 #include <wil/com.h>
 
@@ -20,14 +20,23 @@ std::optional<std::wstring> ReadStringFromGlobal(HGLOBAL global)
 		return std::nullopt;
 	}
 
-	auto size = GlobalSize(mem.get());
+	auto size = GlobalSize(global);
 
 	if (size == 0 || (size % sizeof(wchar_t)) != 0)
 	{
 		return std::nullopt;
 	}
 
-	return std::wstring(static_cast<const wchar_t *>(mem.get()), (size / sizeof(wchar_t)) - 1);
+	auto text = std::wstring(static_cast<const wchar_t *>(mem.get()), size / sizeof(wchar_t));
+
+	auto nullPos = text.find(L'\0');
+
+	if (nullPos != std::wstring::npos)
+	{
+		text.resize(nullPos);
+	}
+
+	return text;
 }
 
 wil::unique_hglobal WriteStringToGlobal(const std::wstring &str)
@@ -44,7 +53,7 @@ std::optional<std::string> ReadBinaryDataFromGlobal(HGLOBAL global)
 		return std::nullopt;
 	}
 
-	auto size = GlobalSize(mem.get());
+	auto size = GlobalSize(global);
 
 	if (size == 0)
 	{
@@ -174,7 +183,7 @@ wil::unique_hglobal WriteHDropDataToGlobal(const std::vector<std::wstring> &path
 	return global;
 }
 
-std::unique_ptr<Gdiplus::Bitmap> ReadPngDataFromGlobal(HGLOBAL global)
+wil::com_ptr_nothrow<IWICBitmapSource> ReadPngDataFromGlobal(HGLOBAL global)
 {
 	wil::com_ptr_nothrow<IStream> stream;
 	HRESULT hr = CreateStreamOnHGlobal(global, false, &stream);
@@ -184,30 +193,19 @@ std::unique_ptr<Gdiplus::Bitmap> ReadPngDataFromGlobal(HGLOBAL global)
 		return nullptr;
 	}
 
-	auto bitmap = std::make_unique<Gdiplus::Bitmap>(stream.get());
+	wil::com_ptr_nothrow<IWICBitmapSource> bitmap;
+	hr = ImageHelper::LoadBitmapFromStream(stream.get(), bitmap);
 
-	if (bitmap->GetLastStatus() != Gdiplus::Ok)
+	if (FAILED(hr))
 	{
 		return nullptr;
 	}
 
-	// The Gdiplus::Bitmap constructor above doesn't copy the data passed to it. That means that the
-	// input HGLOBAL would have to remain valid for as long as the bitmap exists. That doesn't align
-	// with how this function is designed to work (the caller shouldn't have worry about the
-	// lifetime of the input parameters after this function has returned), which is the reason why a
-	// deep copy of the bitmap is returned here.
-	return GdiplusHelper::DeepCopyBitmap(bitmap.get());
+	return bitmap;
 }
 
-wil::unique_hglobal WritePngDataToGlobal(Gdiplus::Bitmap *bitmap)
+wil::unique_hglobal WritePngDataToGlobal(IWICBitmapSource *bitmap)
 {
-	auto pngClsid = GdiplusHelper::GetEncoderClsid(L"image/png");
-
-	if (!pngClsid)
-	{
-		return nullptr;
-	}
-
 	wil::com_ptr_nothrow<IStream> stream;
 	HRESULT hr = CreateStreamOnHGlobal(nullptr, false, &stream);
 
@@ -224,114 +222,27 @@ wil::unique_hglobal WritePngDataToGlobal(Gdiplus::Bitmap *bitmap)
 	hr = GetHGlobalFromStream(stream.get(), &global);
 	CHECK(SUCCEEDED(hr));
 
-	auto status = bitmap->Save(stream.get(), &pngClsid.value(), nullptr);
-
-	if (status != Gdiplus::Ok)
-	{
-		return nullptr;
-	}
+	WritePngToStream(bitmap, stream.get());
 
 	return global;
 }
 
-std::unique_ptr<Gdiplus::Bitmap> ReadDIBDataFromGlobal(HGLOBAL global)
+HRESULT WritePngToStream(IWICBitmapSource *bitmap, IStream *stream)
 {
-	wil::unique_hglobal_locked mem(global);
+	auto *imagingFactory = GraphicsFactories::GetWICFactory();
 
-	if (!mem)
-	{
-		return nullptr;
-	}
+	wil::com_ptr_nothrow<IWICBitmapEncoder> encoder;
+	RETURN_IF_FAILED(imagingFactory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder));
+	RETURN_IF_FAILED(encoder->Initialize(stream, WICBitmapEncoderNoCache));
 
-	auto *bitmapInfo = static_cast<BITMAPINFO *>(mem.get());
+	wil::com_ptr_nothrow<IWICBitmapFrameEncode> frame;
+	RETURN_IF_FAILED(encoder->CreateNewFrame(&frame, nullptr));
+	RETURN_IF_FAILED(frame->Initialize(nullptr));
+	RETURN_IF_FAILED(frame->WriteSource(bitmap, nullptr));
+	RETURN_IF_FAILED(frame->Commit());
+	RETURN_IF_FAILED(encoder->Commit());
 
-	int colorTableLength = 0;
-
-	// See
-	// https://source.chromium.org/chromium/chromium/src/+/main:ui/base/clipboard/clipboard_win.cc;l=833;drc=177693cc196465bf71d8d0c0fab8c4f1bb9d95b4.
-	switch (bitmapInfo->bmiHeader.biBitCount)
-	{
-	case 1:
-	case 4:
-	case 8:
-		colorTableLength = bitmapInfo->bmiHeader.biClrUsed ? bitmapInfo->bmiHeader.biClrUsed
-														   : 1 << bitmapInfo->bmiHeader.biBitCount;
-		break;
-
-	case 16:
-	case 32:
-		if (bitmapInfo->bmiHeader.biCompression == BI_BITFIELDS)
-		{
-			colorTableLength = 3;
-		}
-		break;
-	}
-
-	void *data = reinterpret_cast<std::byte *>(bitmapInfo) + bitmapInfo->bmiHeader.biSize
-		+ (colorTableLength * sizeof(RGBQUAD));
-
-	auto bitmap = std::make_unique<Gdiplus::Bitmap>(bitmapInfo, data);
-
-	if (bitmap->GetLastStatus() != Gdiplus::Ok)
-	{
-		return nullptr;
-	}
-
-	return GdiplusHelper::DeepCopyBitmap(bitmap.get());
-}
-
-wil::unique_hglobal WriteDIBDataToGlobal(Gdiplus::Bitmap *bitmap)
-{
-	Gdiplus::Rect rect(0, 0, bitmap->GetWidth(), bitmap->GetHeight());
-	ScopedBitmapLock bitmapLock(bitmap, &rect, ScopedBitmapLock::LockMode::Read,
-		PixelFormat32bppARGB);
-
-	auto *bitmapData = bitmapLock.GetBitmapData();
-
-	if (!bitmapData)
-	{
-		return nullptr;
-	}
-
-	size_t headerSize = sizeof(BITMAPINFOHEADER);
-	size_t pixelDataSize = std::abs(bitmapData->Stride) * bitmapData->Height;
-	size_t totalSize = headerSize + pixelDataSize;
-	wil::unique_hglobal global(GlobalAlloc(GHND, totalSize));
-
-	if (!global)
-	{
-		return nullptr;
-	}
-
-	wil::unique_hglobal_locked mem(global.get());
-
-	if (!mem)
-	{
-		return nullptr;
-	}
-
-	// The CF_DIB format contains a BITMAPINFO structure, which is composed of a BITMAPINFOHEADER,
-	// followed by the color space information and the bitmap bits. However, in this case, there is
-	// no color space information, so the only parts present are the header and the bitmap bits.
-	auto *infoHeader = static_cast<BITMAPINFOHEADER *>(mem.get());
-	infoHeader->biSize = static_cast<DWORD>(headerSize);
-	infoHeader->biWidth = bitmapData->Width;
-	infoHeader->biHeight = bitmapData->Height;
-	infoHeader->biPlanes = 1;
-	infoHeader->biBitCount = 32;
-	infoHeader->biCompression = BI_RGB;
-
-	if (bitmapData->Stride > 0)
-	{
-		// If the stride is positive, this image is top-down. In the BITMAPINFOHEADER struct, a
-		// top-down uncompressed image has a negative height.
-		infoHeader->biHeight = -infoHeader->biHeight;
-	}
-
-	auto *pixelData = reinterpret_cast<std::byte *>(infoHeader) + headerSize;
-	std::memcpy(pixelData, bitmapData->Scan0, pixelDataSize);
-
-	return global;
+	return S_OK;
 }
 
 HRESULT ReadVirtualFilesFromDataObject(IDataObject *dataObject,
@@ -448,7 +359,7 @@ wil::unique_hglobal CloneGlobal(HGLOBAL global)
 		return nullptr;
 	}
 
-	auto size = GlobalSize(sourceMemory.get());
+	auto size = GlobalSize(global);
 
 	if (size == 0)
 	{
@@ -472,4 +383,35 @@ wil::unique_hglobal CloneGlobal(HGLOBAL global)
 	memcpy(destinationMemory.get(), sourceMemory.get(), size);
 
 	return clone;
+}
+
+HRESULT GetBinaryDataFromIStream(IStream *stream, std::string &output)
+{
+	STATSTG stat;
+	RETURN_IF_FAILED(stream->Stat(&stat, STATFLAG_NONAME));
+
+	LARGE_INTEGER offset = {};
+	RETURN_IF_FAILED(stream->Seek(offset, STREAM_SEEK_SET, nullptr));
+
+	if (stat.cbSize.QuadPart > std::numeric_limits<ULONG>::max())
+	{
+		return E_FAIL;
+	}
+
+	auto size = static_cast<ULONG>(stat.cbSize.QuadPart);
+
+	std::string result;
+	result.resize(size);
+
+	ULONG bytesRead = 0;
+	RETURN_IF_FAILED(stream->Read(result.data(), size, &bytesRead));
+
+	if (bytesRead != size)
+	{
+		return E_FAIL;
+	}
+
+	output = std::move(result);
+
+	return S_OK;
 }

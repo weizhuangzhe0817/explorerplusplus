@@ -5,21 +5,25 @@
 #pragma once
 
 #include "DefaultIconType.h"
-#include <ShlObj.h>
-#include <functional>
+#include "../Helper/ShellHelper.h"
+#include <concurrencpp/concurrencpp.h>
+#include <shtypes.h>
 #include <optional>
+#include <stop_token>
 
 class IconFetcher
 {
 public:
-	using Callback = std::function<void(int iconIndex, int overlayIndex)>;
-
 	virtual ~IconFetcher() = default;
 
-	virtual void QueueIconTask(std::wstring_view path, Callback callback) = 0;
-	virtual void QueueIconTask(PCIDLIST_ABSOLUTE pidl, Callback callback) = 0;
-	virtual void ClearQueue() = 0;
-	virtual int GetCachedIconIndexOrDefault(const std::wstring &itemPath,
-		DefaultIconType defaultIconType) const = 0;
-	virtual std::optional<int> GetCachedIconIndex(const std::wstring &itemPath) const = 0;
+	[[nodiscard]] virtual concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsync(
+		PCIDLIST_ABSOLUTE pidl, std::stop_token stopToken) = 0;
+	[[nodiscard]] virtual concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsync(
+		const std::wstring &path, std::stop_token stopToken) = 0;
+
+	virtual int GetCachedIconIndexOrDefault(PCIDLIST_ABSOLUTE pidl) const = 0;
+	virtual std::optional<int> MaybeGetCachedIconIndex(PCIDLIST_ABSOLUTE pidl) const = 0;
+	virtual std::optional<int> MaybeGetCachedIconIndex(const std::wstring &path) const = 0;
+	virtual int GetDefaultIconIndex(PCIDLIST_ABSOLUTE pidl) const = 0;
+	virtual int GetDefaultIconIndex(DefaultIconType defaultIconType) const = 0;
 };

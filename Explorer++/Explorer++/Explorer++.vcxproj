@@ -1212,6 +1212,7 @@
     <ClCompile Include="ComStaThreadPoolExecutor.cpp" />
     <ClCompile Include="ConfigRegistryStorage.cpp" />
     <ClCompile Include="ConfigXmlStorage.cpp" />
+    <ClCompile Include="CustomDropHelper.cpp" />
     <ClCompile Include="CustomizableToolbarView.cpp" />
     <ClCompile Include="DarkModeColorProvider.cpp" />
     <ClCompile Include="DarkModeManager.cpp" />
@@ -1311,7 +1312,7 @@
     <ClCompile Include="FrequentLocationsTracker.cpp" />
     <ClCompile Include="FrequentLocationsXmlStorage.cpp" />
     <ClCompile Include="HistoryMenu.cpp" />
-    <ClCompile Include="AsyncIconFetcherImpl.cpp" />
+    <ClCompile Include="IconFetcherImpl.cpp" />
     <ClCompile Include="HistoryTracker.cpp" />
     <ClCompile Include="SearchTabsModel.cpp" />
     <ClCompile Include="ShellBrowser\ColumnHelper.cpp" />
@@ -1361,7 +1362,6 @@
     <ClCompile Include="TabBarBackgroundContextMenu.cpp" />
     <ClCompile Include="TabHistoryMenu.cpp" />
     <ClCompile Include="HistoryModel.cpp" />
-    <ClCompile Include="IconFetcherImpl.cpp" />
     <ClCompile Include="LabelEditHandler.cpp" />
     <ClCompile Include="MainFontSetter.cpp" />
     <ClCompile Include="FontHelper.cpp" />
@@ -1404,7 +1404,7 @@
     <ClCompile Include="Bookmarks\UI\BookmarkContextMenu.cpp" />
     <ClCompile Include="Bookmarks\BookmarkDataExchange.cpp" />
     <ClCompile Include="Bookmarks\BookmarkDropper.cpp" />
-    <ClCompile Include="Bookmarks\UI\BookmarkDropTargetWindow.cpp" />
+    <ClCompile Include="Bookmarks\UI\BookmarkDropTargetDelegate.cpp" />
     <ClCompile Include="Bookmarks\BookmarkItem.cpp" />
     <ClCompile Include="Bookmarks\BookmarkNavigationController.cpp" />
     <ClCompile Include="Bookmarks\BookmarkRegistryStorage.cpp" />
@@ -1437,18 +1437,14 @@
     <ClCompile Include="DisplayWindow.cpp" />
     <ClCompile Include="DrivesToolbar.cpp" />
     <ClCompile Include="Plugins\Event.cpp" />
-    <ClCompile Include="EventSwitcher.cpp" />
     <ClCompile Include="Explorer++.cpp" />
-    <ClCompile Include="FileSelectionTests.cpp" />
     <ClCompile Include="FilterDialog.cpp" />
     <ClCompile Include="DriveWatcherImpl.cpp" />
     <ClCompile Include="FoldersPaneView.cpp" />
-    <ClCompile Include="IDropFilesCallback.cpp" />
     <ClCompile Include="NewMenuClient.cpp" />
-    <ClCompile Include="BrowserView.cpp" />
+    <ClCompile Include="BrowserViewImpl.cpp" />
     <ClCompile Include="AcceleratorHelper.cpp" />
     <ClCompile Include="ServiceProvider.cpp" />
-    <ClCompile Include="ListViewHandler.cpp" />
     <ClCompile Include="Plugins\LuaPlugin.cpp" />
     <ClCompile Include="MainToolbar.cpp" />
     <ClCompile Include="MainWndSwitch.cpp" />
@@ -1559,7 +1555,10 @@
     <ClInclude Include="AppInfo.h" />
     <ClInclude Include="AppServices.h" />
     <ClInclude Include="AppStorage.h" />
-    <ClInclude Include="AsyncIconFetcher.h" />
+    <ClInclude Include="BrowserView.h" />
+    <ClInclude Include="CustomDropHelper.h" />
+    <ClInclude Include="FmtWrapper.h" />
+    <ClInclude Include="IconFetcher.h" />
     <ClInclude Include="BaseDialog.h" />
     <ClInclude Include="Bookmarks\UI\BookmarkColumn.h" />
     <ClInclude Include="Bookmarks\UI\BookmarkColumnModel.h" />
@@ -1713,7 +1712,7 @@
     <ClInclude Include="FrequentLocationsTracker.h" />
     <ClInclude Include="FrequentLocationsXmlStorage.h" />
     <ClInclude Include="HistoryMenu.h" />
-    <ClInclude Include="AsyncIconFetcherImpl.h" />
+    <ClInclude Include="IconFetcherImpl.h" />
     <ClInclude Include="HistoryTracker.h" />
     <ClInclude Include="IconSet.h" />
     <ClInclude Include="ScopedBrowserCommandTarget.h" />
@@ -1771,8 +1770,6 @@
     <ClInclude Include="TabBarBackgroundContextMenu.h" />
     <ClInclude Include="TabHistoryMenu.h" />
     <ClInclude Include="HistoryModel.h" />
-    <ClInclude Include="IconFetcher.h" />
-    <ClInclude Include="IconFetcherImpl.h" />
     <ClInclude Include="LabelEditHandler.h" />
     <ClInclude Include="Literals.h" />
     <ClInclude Include="MainFontSetter.h" />
@@ -1822,7 +1819,7 @@
     <ClInclude Include="Bookmarks\UI\BookmarkContextMenu.h" />
     <ClInclude Include="Bookmarks\BookmarkDataExchange.h" />
     <ClInclude Include="Bookmarks\BookmarkDropper.h" />
-    <ClInclude Include="Bookmarks\UI\BookmarkDropTargetWindow.h" />
+    <ClInclude Include="Bookmarks\UI\BookmarkDropTargetDelegate.h" />
     <ClInclude Include="Bookmarks\BookmarkHelper.h" />
     <ClInclude Include="Bookmarks\BookmarkItem.h" />
     <ClInclude Include="Bookmarks\UI\BookmarkListPresenter.h" />
@@ -1837,7 +1834,6 @@
     <ClInclude Include="ColorRuleEditorDialog.h" />
     <ClInclude Include="Plugins\CommandApi\Events\CommandInvoked.h" />
     <ClInclude Include="CommandLine.h" />
-    <ClInclude Include="CoreInterface.h" />
     <ClInclude Include="CustomizeColorsDialog.h" />
     <ClInclude Include="DefaultColumns.h" />
     <ClInclude Include="DestroyFilesDialog.h" />
@@ -1853,13 +1849,12 @@
     <ClInclude Include="FoldersPaneView.h" />
     <ClInclude Include="Icon.h" />
     <ClInclude Include="IconMappings.h" />
-    <ClInclude Include="IDropFilesCallback.h" />
     <ClInclude Include="NewMenuClient.h" />
     <ClInclude Include="ServiceProvider.h" />
     <ClInclude Include="Plugins\LuaPlugin.h" />
     <ClInclude Include="MainResource.h" />
     <ClInclude Include="MainToolbar.h" />
-    <ClInclude Include="BrowserView.h" />
+    <ClInclude Include="BrowserViewImpl.h" />
     <ClInclude Include="Bookmarks\UI\ManageBookmarksDialog.h" />
     <ClInclude Include="Plugins\Manifest.h" />
     <ClInclude Include="MassRenameDialog.h" />

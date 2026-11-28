@@ -223,7 +223,9 @@
     <ClCompile Include="ApplicationToolbarStorageTestHelper.cpp" />
     <ClCompile Include="ApplicationToolbarTest.cpp" />
     <ClCompile Include="ApplicationToolbarXmlStorageTest.cpp" />
-    <ClCompile Include="AsyncIconFetcherFake.cpp" />
+    <ClCompile Include="CustomDropHelperTest.cpp" />
+    <ClCompile Include="FileActionHandlerFake.cpp" />
+    <ClCompile Include="IconFetcherFake.cpp" />
     <ClCompile Include="AutoResetTest.cpp" />
     <ClCompile Include="BookmarkContextMenuTest.cpp" />
     <ClCompile Include="BookmarkDropperTest.cpp" />
@@ -278,7 +280,6 @@
     <ClCompile Include="SimulatedFileSystemWatcher.cpp" />
     <ClCompile Include="SimulatedFileSystem.cpp" />
     <ClCompile Include="SimulatedFileSystemItem.cpp" />
-    <ClCompile Include="IconFetcherFake.cpp" />
     <ClCompile Include="KeyboardStateFake.cpp" />
     <ClCompile Include="ListViewColumnModelFake.cpp" />
     <ClCompile Include="ListViewColumnModelTest.cpp" />
@@ -357,8 +358,7 @@
     <ClCompile Include="FrequentLocationsStorageTestHelper.cpp" />
     <ClCompile Include="FrequentLocationsTrackerTest.cpp" />
     <ClCompile Include="FrequentLocationsXmlStorageTest.cpp" />
-    <ClCompile Include="GdiplusHelperTest.cpp" />
-    <ClCompile Include="AsyncIconFetcherImplTest.cpp" />
+    <ClCompile Include="IconFetcherImplTest.cpp" />
     <ClCompile Include="HistoryTrackerTest.cpp" />
     <ClCompile Include="NavigationEventsTest.cpp" />
     <ClCompile Include="ResourceLoaderFake.cpp" />
@@ -488,7 +488,8 @@
     <ClInclude Include="AppControllerFake.h" />
     <ClInclude Include="ApplicationExecutorMock.h" />
     <ClInclude Include="ApplicationToolbarStorageTestHelper.h" />
-    <ClInclude Include="AsyncIconFetcherFake.h" />
+    <ClInclude Include="FileActionHandlerFake.h" />
+    <ClInclude Include="IconFetcherFake.h" />
     <ClInclude Include="BookmarkStorageTestHelper.h" />
     <ClInclude Include="BookmarkTestHelper.h" />
     <ClInclude Include="BookmarkTreeHelper.h" />
@@ -512,7 +513,6 @@
     <ClInclude Include="SimulatedFileSystem.h" />
     <ClInclude Include="SimulatedFileSystemItem.h" />
     <ClInclude Include="KeyboardStateFake.h" />
-    <ClInclude Include="IconFetcherFake.h" />
     <ClInclude Include="ListViewColumnModelFake.h" />
     <ClInclude Include="ListViewItemFake.h" />
     <ClInclude Include="ListViewModelFake.h" />

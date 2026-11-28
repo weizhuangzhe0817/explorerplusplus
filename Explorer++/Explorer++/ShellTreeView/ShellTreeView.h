@@ -9,11 +9,11 @@
 #include "MainFontSetter.h"
 #include "ScopedBrowserCommandTarget.h"
 #include "../Helper/ClipboardHelper.h"
-#include "../Helper/DropHandler.h"
 #include "../Helper/FileOperations.h"
-#include "../Helper/ShellDropTargetWindow.h"
-#include "../Helper/ShellHelper.h"
+#include "../Helper/ScopedDropTargetRegistration.h"
+#include "../Helper/ShellDropTargetDelegate.h"
 #include "../Helper/SignalWrapper.h"
+#include "../Helper/WeakPtrFactory.h"
 #include "../Helper/WindowSubclass.h"
 #include "../ThirdParty/CTPL/cpl_stl.h"
 #include <boost/signals2.hpp>
@@ -26,27 +26,17 @@ class BrowserWindow;
 class CachedIcons;
 class ClipboardStore;
 struct Config;
-class FileActionHandler;
 class ShellBrowserImpl;
 class ShellTreeNode;
 
-class ShellTreeView : public ShellDropTargetWindow<HTREEITEM>, public BrowserCommandTarget
+class ShellTreeView : public BrowserCommandTarget, private ShellDropTargetDelegate<HTREEITEM>
 {
 public:
-	static ShellTreeView *Create(HWND parent, BrowserWindow *browser, AppServices *appServices,
-		FileActionHandler *fileActionHandler);
+	static ShellTreeView *Create(HWND parent, BrowserWindow *browser, AppServices *appServices);
 
-	/* User functions. */
-	unique_pidl_absolute GetSelectedNodePidl() const;
+	HWND GetHWND() const;
+
 	void SetShowHidden(BOOL bShowHidden);
-
-	/* Sorting. */
-	int CALLBACK CompareItems(LPARAM lParam1, LPARAM lParam2);
-
-	void StartRenamingItem(PCIDLIST_ABSOLUTE pidl);
-	void CopyItemToClipboard(PCIDLIST_ABSOLUTE pidl, ClipboardAction action);
-	void Paste();
-	void PasteShortcut();
 
 	// BrowserCommandTarget
 	bool IsCommandEnabled(int command) const override;
@@ -110,8 +100,7 @@ private:
 		wil::com_ptr_nothrow<IDataObject> m_clipboardDataObject;
 	};
 
-	ShellTreeView(HWND parent, BrowserWindow *browser, AppServices *appServices,
-		FileActionHandler *fileActionHandler);
+	ShellTreeView(HWND parent, BrowserWindow *browser, AppServices *appServices);
 	~ShellTreeView();
 
 	static HWND CreateTreeView(HWND parent);
@@ -128,6 +117,7 @@ private:
 	void AddShellNamespaceRootItem();
 	HTREEITEM AddRootItem(PCIDLIST_ABSOLUTE pidl, HTREEITEM insertAfter = TVI_LAST);
 	void OnShowQuickAccessUpdated(bool newValue);
+	int CALLBACK CompareItems(LPARAM lParam1, LPARAM lParam2);
 	HRESULT ExpandDirectory(HTREEITEM hParent);
 	HTREEITEM AddItem(HTREEITEM parent, PCIDLIST_ABSOLUTE pidl, HTREEITEM insertAfter = TVI_LAST);
 	void SortChildren(HTREEITEM parent);
@@ -146,12 +136,18 @@ private:
 		const std::vector<PidlChild> &items, const std::wstring &verb);
 	void UpdateSelection();
 	void StartRenamingSelectedItem();
+	void StartRenamingItem(PCIDLIST_ABSOLUTE pidl);
 	void ShowPropertiesForSelectedItem() const;
 	void DeleteSelectedItem(bool permanent);
 
 	void CopySelectedItemToClipboard(ClipboardAction action);
+	void CopyItemToClipboard(PCIDLIST_ABSOLUTE pidl, ClipboardAction action);
 	void CopyItemToClipboard(HTREEITEM treeItem, ClipboardAction action);
 	void OnClipboardUpdate();
+	void Paste();
+	void PasteShortcut();
+	void PasteHardLinks();
+	void PasteSymLinks();
 
 	void CopySelectedItemPath(PathType pathType) const;
 	void SetFileAttributesForSelectedItem();
@@ -186,11 +182,12 @@ private:
 	void ProcessSubfoldersResult(int subfoldersResultId);
 
 	ShellTreeNode *GetSelectedNode() const;
+	unique_pidl_absolute GetSelectedNodePidl() const;
 	ShellTreeNode *GetNodeFromTreeViewItem(HTREEITEM item) const;
 	ShellTreeNode *GetNodeById(int id) const;
 	ShellTreeNode *GetNodeByIdRecursive(ShellTreeNode *node, int id) const;
 
-	// ShellDropTargetWindow
+	// ShellDropTargetDelegate
 	HTREEITEM GetDropTargetItem(const POINT &pt) override;
 	unique_pidl_absolute GetPidlForTargetItem(HTREEITEM targetItem) override;
 	IUnknown *GetSiteForTargetItem(PCIDLIST_ABSOLUTE targetItemPidl) override;
@@ -220,11 +217,11 @@ private:
 	AppServices *const m_appServices;
 	HTREEITEM m_quickAccessRootItem = nullptr;
 	BOOL m_bShowHidden;
+	ScopedDropTargetRegistration m_dropTargetRegistration;
 	std::vector<std::unique_ptr<WindowSubclass>> m_windowSubclasses;
 	std::vector<boost::signals2::scoped_connection> m_connections;
 	const Config *const m_config;
 	ClipboardStore *const m_clipboardStore;
-	FileActionHandler *m_fileActionHandler;
 	ScopedBrowserCommandTarget m_commandTarget;
 
 	// Note that the treeview control sets the font on the tooltip control it creates each time the
@@ -259,4 +256,6 @@ private:
 	concurrencpp::timer m_dropExpandTimer;
 
 	CutCopiedItemManager m_cutCopiedItemManager;
+
+	WeakPtrFactory<ShellTreeView> m_weakPtrFactory{ this };
 };

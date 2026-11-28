@@ -99,9 +99,6 @@
     <ClCompile Include="TabTest.cpp">
       <Filter>Tabs</Filter>
     </ClCompile>
-    <ClCompile Include="GdiplusHelperTest.cpp">
-      <Filter>Helper\Miscellaneous</Filter>
-    </ClCompile>
     <ClCompile Include="ControlsTest.cpp">
       <Filter>Helper\Control Support</Filter>
     </ClCompile>
@@ -201,7 +198,7 @@
     <ClCompile Include="RuntimeHelperTest.cpp">
       <Filter>Async</Filter>
     </ClCompile>
-    <ClCompile Include="AsyncIconFetcherImplTest.cpp">
+    <ClCompile Include="IconFetcherImplTest.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="RuntimeTestHelper.cpp">
@@ -457,9 +454,6 @@
     <ClCompile Include="BookmarkListPresenterTest.cpp">
       <Filter>Bookmarks\UI</Filter>
     </ClCompile>
-    <ClCompile Include="IconFetcherFake.cpp">
-      <Filter>Core</Filter>
-    </ClCompile>
     <ClCompile Include="ListViewTest.cpp">
       <Filter>UI\Views\ListView</Filter>
     </ClCompile>
@@ -550,7 +544,7 @@
     <ClCompile Include="BrowserWindowFactoryFake.cpp">
       <Filter>Browser</Filter>
     </ClCompile>
-    <ClCompile Include="AsyncIconFetcherFake.cpp">
+    <ClCompile Include="IconFetcherFake.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="NoOpWindowThemeManager.cpp">
@@ -673,6 +667,12 @@
     </ClCompile>
     <ClCompile Include="TestParentView.cpp">
       <Filter>UI\Views</Filter>
+    </ClCompile>
+    <ClCompile Include="FileActionHandlerFake.cpp">
+      <Filter>Helper\Miscellaneous</Filter>
+    </ClCompile>
+    <ClCompile Include="CustomDropHelperTest.cpp">
+      <Filter>Data Exchange</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -1015,9 +1015,6 @@
     <ClInclude Include="CopiedBookmark.h">
       <Filter>Bookmarks</Filter>
     </ClInclude>
-    <ClInclude Include="IconFetcherFake.h">
-      <Filter>Core</Filter>
-    </ClInclude>
     <ClInclude Include="ListViewColumnModelFake.h">
       <Filter>UI\Views\ListView</Filter>
     </ClInclude>
@@ -1081,7 +1078,7 @@
     <ClInclude Include="NoOpClipboardWatcher.h">
       <Filter>Helper\Data Exchange\Clipboard</Filter>
     </ClInclude>
-    <ClInclude Include="AsyncIconFetcherFake.h">
+    <ClInclude Include="IconFetcherFake.h">
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="NoOpWindowThemeManager.h">
@@ -1123,6 +1120,9 @@
     </ClInclude>
     <ClInclude Include="TestParentView.h">
       <Filter>UI\Views</Filter>
+    </ClInclude>
+    <ClInclude Include="FileActionHandlerFake.h">
+      <Filter>Helper\Miscellaneous</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

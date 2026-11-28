@@ -4,13 +4,20 @@
 
 #pragma once
 
+#include "../Helper/OleWindow.h"
 #include <cereal/types/string.hpp>
+#include <concurrencpp/concurrencpp.h>
+#include <wil/com.h>
 #include <shtypes.h>
 #include <string>
 #include <system_error>
 #include <vector>
 
 class ClipboardStore;
+class PidlAbsolute;
+class ResourceLoader;
+class Runtime;
+class ServiceProvider;
 
 namespace ClipboardOperations
 {
@@ -51,6 +58,13 @@ using PastedItems = std::vector<PastedItem>;
 
 bool CanPasteLinkInDirectory(const ClipboardStore *clipboardStore, PCIDLIST_ABSOLUTE pidl);
 
+void Paste(ClipboardStore *clipboardStore, const PidlAbsolute &destination,
+	GetWindowCallback getWindowCallback, ServiceProvider *serviceProvider, Runtime *runtime,
+	const ResourceLoader *resourceLoader);
+concurrencpp::null_result PasteCustomData(ClipboardStore *clipboardStore, PidlAbsolute destination,
+	GetWindowCallback getWindowCallback, wil::com_ptr_nothrow<ServiceProvider> serviceProvider,
+	Runtime *runtime, const ResourceLoader *resourceLoader);
+
 // There are two types of paste operations used within the application:
 //
 // 1. A paste that occurs via the shell. In that situation, the pasted items will be selected via
@@ -58,7 +72,12 @@ bool CanPasteLinkInDirectory(const ClipboardStore *clipboardStore, PCIDLIST_ABSO
 // 2. A paste that is really just a file operation that's performed internally.
 //
 // These functions allow for the second type of paste operation to be performed.
-PastedItems PasteHardLinks(ClipboardStore *clipboardStore, const std::wstring &destination);
-PastedItems PasteSymLinks(ClipboardStore *clipboardStore, const std::wstring &destination);
+PastedItems PasteHardLinks(ClipboardStore *clipboardStore, PCIDLIST_ABSOLUTE destination);
+PastedItems PasteSymLinks(ClipboardStore *clipboardStore, PCIDLIST_ABSOLUTE destination);
+
+// This is intended to be used by an elevated process (to attempt symlink creation based on the
+// parsed command line arguments). Symlink creation will only be attempted once (rather than
+// launching an elevated process when creation fails due to missing privileges).
+PastedItems PasteSymLinksToPath(ClipboardStore *clipboardStore, const std::wstring &destination);
 
 }

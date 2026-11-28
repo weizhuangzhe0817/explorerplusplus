@@ -6,34 +6,26 @@
 #include "Explorer++.h"
 #include "AddressBar.h"
 #include "AddressBarView.h"
-#include "AppController.h"
 #include "AppServices.h"
 #include "ApplicationToolbar.h"
 #include "ApplicationToolbarView.h"
-#include "Bookmarks/BookmarkHelper.h"
 #include "Bookmarks/UI/BookmarksToolbar.h"
-#include "Bookmarks/UI/ManageBookmarksDialog.h"
 #include "Bookmarks/UI/Views/BookmarksToolbarView.h"
-#include "BrowserView.h"
 #include "Config.h"
-#include "DisplayWindow/DisplayWindow.h"
 #include "DrivesToolbar.h"
 #include "DrivesToolbarView.h"
 #include "MainRebarView.h"
 #include "MainResource.h"
 #include "MainToolbar.h"
-#include "MainToolbarButtonId.h"
 #include "MenuRanges.h"
-#include "ModelessDialogHelper.h"
 #include "Plugins/PluginCommandManager.h"
 #include "ResourceLoader.h"
 #include "ShellBrowser/ShellBrowserImpl.h"
 #include "TabBar.h"
 #include "../Helper/Controls.h"
 #include "../Helper/EnumHelper.h"
+#include "../Helper/FileActionHandler.h"
 #include <windowsx.h>
-
-static const int FOLDER_SIZE_LINE_INDEX = 1;
 
 LRESULT Explorerplusplus::WindowProcedure(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -44,10 +36,6 @@ LRESULT Explorerplusplus::WindowProcedure(HWND hwnd, UINT msg, WPARAM wParam, LP
 		{
 			return 0;
 		}
-		break;
-
-	case WM_MENUSELECT:
-		MenuItemSelected(reinterpret_cast<HMENU>(lParam), LOWORD(wParam), HIWORD(wParam));
 		break;
 
 	case WM_TIMER:
@@ -62,78 +50,11 @@ LRESULT Explorerplusplus::WindowProcedure(HWND hwnd, UINT msg, WPARAM wParam, LP
 		}
 		break;
 
-	case WM_USER_DISPLAYWINDOWRESIZED:
-		OnDisplayWindowResized(wParam);
-		break;
-
-	case WM_APP_FOLDERSIZECOMPLETED:
-	{
-		DWFolderSizeCompletion *pDWFolderSizeCompletion = nullptr;
-		TCHAR szSizeString[64];
-		BOOL bValid = FALSE;
-
-		pDWFolderSizeCompletion = (DWFolderSizeCompletion *) wParam;
-
-		std::list<DWFolderSize>::iterator itr;
-
-		/* First, make sure we should still display the
-		results (we won't if the listview selection has
-		changed, or this folder size was calculated for
-		a tab other than the current one). */
-		for (itr = m_DWFolderSizes.begin(); itr != m_DWFolderSizes.end(); itr++)
-		{
-			if (itr->uId == pDWFolderSizeCompletion->uId)
-			{
-				if (itr->iTabId == GetActivePane()->GetTabBar()->GetSelectedTab().GetId())
-				{
-					bValid = itr->bValid;
-				}
-
-				m_DWFolderSizes.erase(itr);
-
-				break;
-			}
-		}
-
-		if (bValid)
-		{
-			auto displayFormat = m_config->globalFolderSettings.forceSize
-				? m_config->globalFolderSettings.sizeDisplayFormat
-				: SizeDisplayFormat::None;
-			auto folderSizeText =
-				FormatSizeString(pDWFolderSizeCompletion->liFolderSize.QuadPart, displayFormat);
-
-			auto totalSizeText = m_resourceLoader->LoadString(IDS_GENERAL_TOTALSIZE);
-			StringCchPrintf(szSizeString, std::size(szSizeString), _T("%s: %s"),
-				totalSizeText.c_str(), folderSizeText.c_str());
-
-			/* TODO: The line index should be stored in some other (variable) way. */
-			DisplayWindow_SetLine(m_displayWindow->GetHWND(), FOLDER_SIZE_LINE_INDEX, szSizeString);
-		}
-
-		free(pDWFolderSizeCompletion);
-	}
-	break;
-
-	case WM_APPCOMMAND:
-		OnAppCommand(GET_APPCOMMAND_LPARAM(lParam));
-		break;
-
 	case WM_COMMAND:
 		return CommandHandler(hwnd, reinterpret_cast<HWND>(lParam), LOWORD(wParam), HIWORD(wParam));
 
-	case WM_NOTIFY:
-		return NotifyHandler(hwnd, msg, wParam, lParam);
-
 	case WM_SIZE:
 		OnSize(static_cast<UINT>(wParam));
-		return 0;
-
-	case WM_ENDSESSION:
-		if (wParam)
-		{
-			m_appServices->GetAppController()->NotifySessionEnding();
-		}
 		return 0;
 
 	case WM_NCDESTROY:
@@ -162,14 +83,13 @@ LRESULT Explorerplusplus::CommandHandler(HWND hwnd, HWND control, UINT id, UINT 
 	}
 	else
 	{
-		return HandleMenuOrToolbarButtonOrAccelerator(hwnd, id, notificationCode);
+		return HandleMenuOrToolbarButtonOrAccelerator(id, notificationCode);
 	}
 }
 
 // It makes sense to handle menu items/toolbar buttons/accelerators together, since an individual
 // command might be represented by all three of those.
-LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT id,
-	UINT notificationCode)
+LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(UINT id, UINT notificationCode)
 {
 	if (notificationCode == 1 && id >= ACCELERATOR_PLUGIN_START_ID
 		&& id < ACCELERATOR_PLUGIN_END_ID)
@@ -180,16 +100,11 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT
 
 	switch (id)
 	{
-	case ToUnderlying(MainToolbarButtonId::NewTab):
 	case IDM_FILE_NEWTAB:
 		OnNewTab();
 		break;
 
-	case ToUnderlying(MainToolbarButtonId::CloseTab):
 	case IDM_FILE_CLOSETAB:
-		m_commandController.ExecuteCommand(IDM_FILE_CLOSETAB);
-		break;
-
 	case IDM_FILE_NEW_WINDOW:
 		m_commandController.ExecuteCommand(id);
 		break;
@@ -199,18 +114,8 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT
 		break;
 
 	case IDM_FILE_SAVEDIRECTORYLISTING:
-		m_commandController.ExecuteCommand(id);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::OpenCommandPrompt):
 	case IDM_FILE_OPENCOMMANDPROMPT:
-		m_commandController.ExecuteCommand(IDM_FILE_OPENCOMMANDPROMPT);
-		break;
-
 	case IDM_FILE_OPENCOMMANDPROMPTADMINISTRATOR:
-		m_commandController.ExecuteCommand(IDM_FILE_OPENCOMMANDPROMPTADMINISTRATOR);
-		break;
-
 	case IDM_FILE_COPYFOLDERPATH:
 	case IDM_FILE_COPYITEMPATH:
 	case IDM_FILE_COPYUNIVERSALFILEPATHS:
@@ -222,73 +127,20 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT
 		break;
 
 	case IDM_FILE_SETFILEATTRIBUTES:
-		m_commandController.ExecuteCommand(id);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Delete):
 	case IDM_FILE_DELETE:
-		m_commandController.ExecuteCommand(IDM_FILE_DELETE);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::DeletePermanently):
 	case IDM_FILE_DELETEPERMANENTLY:
-		m_commandController.ExecuteCommand(IDM_FILE_DELETEPERMANENTLY);
-		break;
-
 	case IDM_FILE_RENAME:
-		m_commandController.ExecuteCommand(id);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Properties):
 	case IDM_FILE_PROPERTIES:
-		m_commandController.ExecuteCommand(IDM_FILE_PROPERTIES);
-		break;
-
 	case IDM_FILE_EXIT:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_EDIT_UNDO:
-		m_fileActionHandler.Undo();
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Cut):
 	case IDM_EDIT_CUT:
-		m_commandController.ExecuteCommand(IDM_EDIT_CUT);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Copy):
 	case IDM_EDIT_COPY:
-		m_commandController.ExecuteCommand(IDM_EDIT_COPY);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Paste):
 	case IDM_EDIT_PASTE:
-		OnPaste();
-		break;
-
 	case IDM_EDIT_PASTESHORTCUT:
-		OnPasteShortcut();
-		break;
-
 	case IDM_EDIT_PASTEHARDLINK:
-		GetActiveShellBrowserImpl()->PasteHardLinks();
-		break;
-
 	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
-		GetActiveShellBrowserImpl()->PasteSymLinks();
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::MoveTo):
 	case IDM_EDIT_MOVETOFOLDER:
-		m_commandController.ExecuteCommand(IDM_EDIT_MOVETOFOLDER);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::CopyTo):
 	case IDM_EDIT_COPYTOFOLDER:
-		m_commandController.ExecuteCommand(IDM_EDIT_COPYTOFOLDER);
-		break;
-
 	case IDM_EDIT_SELECTALL:
 	case IDM_EDIT_INVERTSELECTION:
 	case IDM_EDIT_SELECTNONE:
@@ -302,50 +154,21 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT
 
 	case IDM_EDIT_WILDCARDSELECTION:
 	case IDM_EDIT_WILDCARDDESELECT:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_EDIT_RESOLVELINK:
-		OnResolveLink();
-		break;
-
 	case IDM_VIEW_DUAL_PANE:
-		m_config->dualPane = !m_config->dualPane;
-		break;
-
 	case IDM_VIEW_STATUSBAR:
-		m_commandController.ExecuteCommand(id);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Folders):
 	case IDM_VIEW_FOLDERS:
-		m_commandController.ExecuteCommand(IDM_VIEW_FOLDERS);
-		break;
-
 	case IDM_VIEW_DISPLAYWINDOW:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_VIEW_DECREASE_TEXT_SIZE:
 	case IDM_VIEW_INCREASE_TEXT_SIZE:
 	case IDA_RESET_TEXT_SIZE:
 	case IDM_VIEW_CHANGEDISPLAYCOLOURS:
 	case IDM_FILTER_FILTERRESULTS:
 	case IDM_FILTER_ENABLE_FILTER:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_VIEW_AUTOARRANGE:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_VIEW_SHOWHIDDENFILES:
-		OnShowHiddenFiles();
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Refresh):
 	case IDM_VIEW_REFRESH:
-		m_commandController.ExecuteCommand(IDM_VIEW_REFRESH);
+		m_commandController.ExecuteCommand(id);
 		break;
 
 	case IDM_SORTBY_MORE:
@@ -424,40 +247,19 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT
 	}
 	break;
 
-	case ToUnderlying(MainToolbarButtonId::NewFolder):
 	case IDM_ACTIONS_NEWFOLDER:
-		m_commandController.ExecuteCommand(IDM_ACTIONS_NEWFOLDER);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::SplitFile):
 	case IDM_ACTIONS_SPLITFILE:
-		m_commandController.ExecuteCommand(IDM_ACTIONS_SPLITFILE);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::MergeFiles):
 	case IDM_ACTIONS_MERGEFILES:
-		m_commandController.ExecuteCommand(IDM_ACTIONS_MERGEFILES);
+		m_commandController.ExecuteCommand(id);
 		break;
 
 	case IDM_ACTIONS_DESTROYFILES:
 		OnDestroyFiles();
 		break;
 
-	case ToUnderlying(MainToolbarButtonId::Back):
 	case IDM_GO_BACK:
-		m_commandController.ExecuteCommand(IDM_GO_BACK, DetermineOpenDisposition(false));
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Forward):
 	case IDM_GO_FORWARD:
-		m_commandController.ExecuteCommand(IDM_GO_FORWARD, DetermineOpenDisposition(false));
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Up):
 	case IDM_GO_UP:
-		m_commandController.ExecuteCommand(IDM_GO_UP, DetermineOpenDisposition(false));
-		break;
-
 	case IDM_GO_QUICK_ACCESS:
 	case IDM_GO_COMPUTER:
 	case IDM_GO_DOCUMENTS:
@@ -474,74 +276,23 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT
 		m_commandController.ExecuteCommand(id, DetermineOpenDisposition(false));
 		break;
 
-	case ToUnderlying(MainToolbarButtonId::AddBookmark):
 	case IDM_BOOKMARKS_BOOKMARK_THIS_TAB:
-		BookmarkHelper::AddBookmarkItem(m_appServices->GetBookmarkTree(),
-			BookmarkItem::Type::Bookmark, nullptr, std::nullopt, hwnd, this, m_acceleratorManager,
-			m_resourceLoader, m_platformContext);
-		break;
-
 	case IDM_BOOKMARKS_BOOKMARK_ALL_TABS:
-		m_commandController.ExecuteCommand(id);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Bookmarks):
 	case IDM_BOOKMARKS_MANAGE_BOOKMARKS:
-		CreateOrSwitchToModelessDialog(m_appServices->GetModelessDialogList(),
-			L"ManageBookmarksDialog",
-			[this, hwnd]
-			{
-				return ManageBookmarksDialog::Create(m_resourceLoader, hwnd,
-					m_appServices->GetBookmarkTree(), m_browserList, m_config, m_acceleratorManager,
-					&m_iconFetcher, m_platformContext);
-			});
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Search):
 	case IDM_TOOLS_SEARCH:
-		m_commandController.ExecuteCommand(IDM_TOOLS_SEARCH);
-		break;
-
 	case IDM_TOOLS_CUSTOMIZECOLORS:
 	case IDM_TOOLS_RUNSCRIPT:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_TOOLS_OPTIONS:
-		OnShowOptions();
-		break;
-
 	case IDM_WINDOW_SEARCH_TABS:
 	case IDM_HELP_ONLINE_DOCUMENTATION:
 	case IDM_HELP_CHECKFORUPDATES:
 	case IDM_HELP_ABOUT:
 	case IDA_SELECT_PREVIOUS_TAB:
 	case IDA_SELECT_NEXT_TAB:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDA_ADDRESSBAR:
-		if (m_config->showAddressBar.get())
-		{
-			m_addressBar->GetView()->Focus();
-		}
-		break;
-
 	case IDA_COMBODROPDOWN:
-		if (m_config->showAddressBar.get())
-		{
-			m_addressBar->GetView()->ShowDropDown();
-		}
-		break;
-
 	case IDA_PREVIOUSWINDOW:
-		m_view.FocusNextWindow(BrowserView::FocusChangeDirection::Previous);
-		break;
-
 	case IDA_NEXTWINDOW:
-		m_view.FocusNextWindow(BrowserView::FocusChangeDirection::Next);
-		break;
-
 	case IDA_DUPLICATE_TAB:
 	case IDA_HOME:
 	case IDA_SELECT_TAB_1:
@@ -554,11 +305,8 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(HWND hwnd, UINT
 	case IDA_SELECT_TAB_8:
 	case IDA_SELECT_LAST_TAB:
 	case IDA_RESTORE_LAST_TAB:
+	case IDM_CYCLE_VIEW:
 		m_commandController.ExecuteCommand(id);
-		break;
-
-	case ToUnderlying(MainToolbarButtonId::Views):
-		OnToolbarViews();
 		break;
 	}
 
@@ -578,17 +326,4 @@ LRESULT Explorerplusplus::HandleControlNotification(HWND hwnd, UINT notification
 	}
 
 	return 1;
-}
-
-LRESULT CALLBACK Explorerplusplus::NotifyHandler(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
-{
-	auto *nmhdr = reinterpret_cast<NMHDR *>(lParam);
-
-	switch (nmhdr->code)
-	{
-	case LVN_KEYDOWN:
-		return OnListViewKeyDown(lParam);
-	}
-
-	return DefSubclassProc(hwnd, msg, wParam, lParam);
 }

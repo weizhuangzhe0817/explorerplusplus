@@ -5,72 +5,41 @@
 #pragma once
 
 #include "IconFetcher.h"
-#include "../Helper/ShellHelper.h"
-#include "../ThirdParty/CTPL/cpl_stl.h"
-#include <future>
-#include <unordered_map>
+#include "../Helper/WeakPtr.h"
+#include "../Helper/WeakPtrFactory.h"
+#include <boost/core/noncopyable.hpp>
+#include <variant>
 
 class CachedIcons;
-class WindowSubclass;
+class Runtime;
 
-class IconFetcherImpl : public IconFetcher
+class IconFetcherImpl : public IconFetcher, private boost::noncopyable
 {
 public:
-	IconFetcherImpl(HWND hwnd, CachedIcons *cachedIcons);
-	~IconFetcherImpl();
+	IconFetcherImpl(const Runtime *runtime, CachedIcons *cachedIcons);
 
-	void QueueIconTask(std::wstring_view path, Callback callback) override;
-	void QueueIconTask(PCIDLIST_ABSOLUTE pidl, Callback callback) override;
-	void ClearQueue() override;
-	int GetCachedIconIndexOrDefault(const std::wstring &itemPath,
-		DefaultIconType defaultIconType) const override;
-	std::optional<int> GetCachedIconIndex(const std::wstring &itemPath) const override;
+	// IconFetcher
+	concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsync(
+		PCIDLIST_ABSOLUTE pidl, std::stop_token stopToken) override;
+	concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsync(
+		const std::wstring &path, std::stop_token stopToken) override;
+	int GetCachedIconIndexOrDefault(PCIDLIST_ABSOLUTE pidl) const override;
+	std::optional<int> MaybeGetCachedIconIndex(PCIDLIST_ABSOLUTE pidl) const override;
+	std::optional<int> MaybeGetCachedIconIndex(const std::wstring &path) const override;
+	int GetDefaultIconIndex(PCIDLIST_ABSOLUTE pidl) const override;
+	int GetDefaultIconIndex(DefaultIconType defaultIconType) const override;
 
 private:
-	// This is the end of the range that starts at WM_APP. This class subclasses the window that's
-	// passed to the constructor, so it's not possible to tell what other WM_APP messages are in
-	// use. To try to avoid clashes with other messages sent throughout the application, the last
-	// value in the range will be used.
-	static const UINT WM_APP_ICON_RESULT_READY = 0xBFFF;
+	using IconTarget = std::variant<PidlAbsolute, std::wstring>;
 
-	struct BasicItemInfo
-	{
-		BasicItemInfo() = default;
+	static concurrencpp::lazy_result<std::optional<ShellIconInfo>> GetIconIndexAsyncImpl(
+		WeakPtr<IconFetcherImpl> weakSelf, IconTarget target, std::stop_token stopToken);
+	static PidlAbsolute MaybeResolveTargetToPidl(const IconTarget &target);
 
-		BasicItemInfo(const BasicItemInfo &other)
-		{
-			pidl.reset(ILCloneFull(other.pidl.get()));
-		}
-
-		unique_pidl_absolute pidl;
-	};
-
-	struct IconResult
-	{
-		int iconIndex;
-		int overlayIndex;
-		std::wstring path;
-	};
-
-	struct FutureResult
-	{
-		Callback callback;
-		std::future<std::optional<IconResult>> iconResult;
-	};
-
-	LRESULT OwnerWindowSubclass(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
-
-	static std::optional<ShellIconInfo> FindIconAsync(PCIDLIST_ABSOLUTE pidl);
-	void ProcessIconResult(int iconResultId);
-
-	const HWND m_hwnd;
+	const Runtime *const m_runtime;
 	CachedIcons *const m_cachedIcons;
-	std::vector<std::unique_ptr<WindowSubclass>> m_windowSubclasses;
 	int m_defaultFileIconIndex;
 	int m_defaultFolderIconIndex;
 
-	ctpl::thread_pool m_iconThreadPool;
-	std::unordered_map<int, FutureResult> m_iconResults;
-	int m_iconResultIDCounter;
-	std::function<void(int data)> m_callback;
+	WeakPtrFactory<IconFetcherImpl> m_weakPtrFactory{ this };
 };

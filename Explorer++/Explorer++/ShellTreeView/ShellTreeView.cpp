@@ -18,9 +18,12 @@
 #include "ShellTreeView.h"
 #include "AppServices.h"
 #include "BrowserPane.h"
+#include "BrowserView.h"
 #include "BrowserWindow.h"
+#include "ClipboardOperations.h"
 #include "Config.h"
 #include "DialogHelper.h"
+#include "DirectoryOperationsHelper.h"
 #include "FileOperations.h"
 #include "LabelEditHandler.h"
 #include "MainResource.h"
@@ -40,7 +43,6 @@
 #include "../Helper/ClipboardWatcher.h"
 #include "../Helper/Controls.h"
 #include "../Helper/DragDropHelper.h"
-#include "../Helper/DriveInfo.h"
 #include "../Helper/FileActionHandler.h"
 #include "../Helper/Helper.h"
 #include "../Helper/MenuHelper.h"
@@ -51,23 +53,20 @@
 #include <propkey.h>
 #include <windowsx.h>
 
-ShellTreeView *ShellTreeView::Create(HWND parent, BrowserWindow *browser, AppServices *appServices,
-	FileActionHandler *fileActionHandler)
+ShellTreeView *ShellTreeView::Create(HWND parent, BrowserWindow *browser, AppServices *appServices)
 {
-	return new ShellTreeView(parent, browser, appServices, fileActionHandler);
+	return new ShellTreeView(parent, browser, appServices);
 }
 
-ShellTreeView::ShellTreeView(HWND parent, BrowserWindow *browser, AppServices *appServices,
-	FileActionHandler *fileActionHandler) :
-	ShellDropTargetWindow(CreateTreeView(parent)),
-	m_hTreeView(GetHWND()),
+ShellTreeView::ShellTreeView(HWND parent, BrowserWindow *browser, AppServices *appServices) :
+	m_hTreeView(CreateTreeView(parent)),
 	m_browser(browser),
 	m_appServices(appServices),
+	m_dropTargetRegistration(m_hTreeView, this),
 	m_config(appServices->GetConfig()),
 	m_clipboardStore(appServices->GetPlatformContext()->GetClipboardStore()),
-	m_fileActionHandler(fileActionHandler),
 	m_commandTarget(browser->GetCommandTargetManager(), this),
-	m_fontSetter(GetHWND(), appServices->GetConfig()),
+	m_fontSetter(m_hTreeView, appServices->GetConfig()),
 	m_iconThreadPool(1, std::bind(CoInitializeEx, nullptr, COINIT_APARTMENTTHREADED),
 		CoUninitialize),
 	m_iconResultIDCounter(0),
@@ -137,13 +136,6 @@ ShellTreeView::ShellTreeView(HWND parent, BrowserWindow *browser, AppServices *a
 		std::bind_front(&ShellTreeView::OnShowQuickAccessUpdated, this)));
 }
 
-HWND ShellTreeView::CreateTreeView(HWND parent)
-{
-	return ::CreateTreeView(parent,
-		WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_SHOWSELALWAYS | TVS_HASBUTTONS | TVS_EDITLABELS
-			| TVS_HASLINES | TVS_TRACKSELECT);
-}
-
 ShellTreeView::~ShellTreeView()
 {
 	auto *clipboardDataObject = m_cutCopiedItemManager.GetCutCopiedClipboardDataObject();
@@ -154,6 +146,18 @@ ShellTreeView::~ShellTreeView()
 	}
 
 	m_iconThreadPool.clear_queue();
+}
+
+HWND ShellTreeView::CreateTreeView(HWND parent)
+{
+	return ::CreateTreeView(parent,
+		WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_SHOWSELALWAYS | TVS_HASBUTTONS | TVS_EDITLABELS
+			| TVS_HASLINES | TVS_TRACKSELECT);
+}
+
+HWND ShellTreeView::GetHWND() const
+{
+	return m_hTreeView;
 }
 
 LRESULT ShellTreeView::TreeViewProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -1178,7 +1182,8 @@ void ShellTreeView::DeleteSelectedItem(bool permanent)
 	HTREEITEM item = TreeView_GetSelection(m_hTreeView);
 	auto pidl = GetNodePidl(item);
 
-	m_fileActionHandler->DeleteFiles(m_hTreeView, { pidl.get() }, permanent, false);
+	m_appServices->GetFileActionHandler()->DeleteFiles(m_hTreeView, { pidl.get() }, permanent,
+		false);
 }
 
 bool ShellTreeView::OnBeginLabelEdit(const NMTVDISPINFO *dispInfo)
@@ -1381,6 +1386,19 @@ bool ShellTreeView::IsCommandEnabled(int command) const
 	case IDM_EDIT_COPYTOFOLDER:
 	case IDM_EDIT_COPY:
 		return TestItemAttributes(GetSelectedNode(), SFGAO_CANCOPY);
+
+	case IDM_EDIT_PASTE:
+		return CanPasteInDirectory(m_clipboardStore, GetSelectedNodePidl().get(),
+			PasteType::Normal);
+
+	case IDM_EDIT_PASTESHORTCUT:
+		return CanPasteInDirectory(m_clipboardStore, GetSelectedNodePidl().get(),
+			PasteType::Shortcut);
+
+	case IDM_EDIT_PASTEHARDLINK:
+	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
+		return ClipboardOperations::CanPasteLinkInDirectory(m_clipboardStore,
+			GetSelectedNodePidl().get());
 	}
 
 	return false;
@@ -1426,6 +1444,22 @@ void ShellTreeView::ExecuteCommand(int command)
 		CopySelectedItemToClipboard(ClipboardAction::Copy);
 		break;
 
+	case IDM_EDIT_PASTE:
+		Paste();
+		break;
+
+	case IDM_EDIT_PASTESHORTCUT:
+		PasteShortcut();
+		break;
+
+	case IDM_EDIT_PASTEHARDLINK:
+		PasteHardLinks();
+		break;
+
+	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
+		PasteSymLinks();
+		break;
+
 	case IDM_EDIT_MOVETOFOLDER:
 		CopySelectedItemToFolder(TransferAction::Move);
 		break;
@@ -1446,7 +1480,7 @@ void ShellTreeView::SetFileAttributesForSelectedItem()
 {
 	auto pidl = GetSelectedNodePidl();
 	DialogHelper::MaybeShowSetFileAttributesDialog(m_appServices->GetResourceLoader(),
-		m_browser->GetHWND(), { { pidl.get() } });
+		m_browser->GetView()->GetHWND(), { { pidl.get() } });
 }
 
 void ShellTreeView::CopySelectedItemToFolder(TransferAction action)
@@ -1541,35 +1575,17 @@ void ShellTreeView::CopyItemToClipboard(HTREEITEM treeItem, ClipboardAction acti
 
 void ShellTreeView::Paste()
 {
-	auto clipboardObject = m_clipboardStore->GetDataObject();
-
-	if (!clipboardObject)
-	{
-		return;
-	}
-
 	auto *selectedNode = GetNodeFromTreeViewItem(TreeView_GetSelection(m_hTreeView));
 	auto selectedItemPidl = selectedNode->GetFullPidl();
 
-	if (CanShellPasteDataObject(selectedItemPidl.get(), clipboardObject.get(), PasteType::Normal))
+	auto getWindowCallback = [weakSelf = m_weakPtrFactory.GetWeakPtr()]
 	{
-		ExecuteActionFromContextMenu(selectedItemPidl.get(), {}, m_hTreeView, L"paste", 0, nullptr);
-	}
-	else
-	{
-		std::wstring destinationPath;
-		HRESULT hr = GetDisplayName(selectedItemPidl.get(), SHGDN_FORPARSING, destinationPath);
+		return weakSelf ? weakSelf->m_browser->GetView()->GetHWND() : nullptr;
+	};
 
-		if (FAILED(hr))
-		{
-			return;
-		}
-
-		DropHandler *dropHandler = DropHandler::CreateNew();
-		dropHandler->CopyClipboardData(clipboardObject.get(), m_hTreeView, destinationPath.c_str(),
-			nullptr);
-		dropHandler->Release();
-	}
+	auto serviceProvider = winrt::make_self<ServiceProvider>();
+	ClipboardOperations::Paste(m_clipboardStore, selectedItemPidl.get(), getWindowCallback,
+		serviceProvider.get(), m_appServices->GetRuntime(), m_appServices->GetResourceLoader());
 }
 
 void ShellTreeView::PasteShortcut()
@@ -1577,6 +1593,16 @@ void ShellTreeView::PasteShortcut()
 	auto *selectedNode = GetNodeFromTreeViewItem(TreeView_GetSelection(m_hTreeView));
 	ExecuteActionFromContextMenu(selectedNode->GetFullPidl().get(), {}, m_hTreeView, L"pastelink",
 		0, nullptr);
+}
+
+void ShellTreeView::PasteHardLinks()
+{
+	ClipboardOperations::PasteHardLinks(m_clipboardStore, GetSelectedNodePidl().get());
+}
+
+void ShellTreeView::PasteSymLinks()
+{
+	ClipboardOperations::PasteSymLinks(m_clipboardStore, GetSelectedNodePidl().get());
 }
 
 void ShellTreeView::OnClipboardUpdate()

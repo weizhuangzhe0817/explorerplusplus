@@ -45,14 +45,14 @@ BrowserWindowFake::BrowserWindowFake(const WindowStorageData &storageData,
 	}
 }
 
-BrowserWindowFakeView *BrowserWindowFake::GetView()
+BrowserView *BrowserWindowFake::GetView()
 {
 	return &m_view;
 }
 
-HWND BrowserWindowFake::GetHWND() const
+const BrowserView *BrowserWindowFake::GetView() const
 {
-	return m_view.GetHWND();
+	return &m_view;
 }
 
 BrowserCommandController *BrowserWindowFake::GetCommandController()
@@ -191,18 +191,6 @@ const ShellBrowser *BrowserWindowFake::GetActiveShellBrowser() const
 	return GetActiveTabBar()->GetSelectedTab().GetShellBrowser();
 }
 
-void BrowserWindowFake::StartMainToolbarCustomization()
-{
-}
-
-std::optional<std::wstring> BrowserWindowFake::RequestMenuHelpText(HMENU menu, UINT id) const
-{
-	UNREFERENCED_PARAMETER(menu);
-	UNREFERENCED_PARAMETER(id);
-
-	return std::nullopt;
-}
-
 WindowStorageData BrowserWindowFake::GetStorageData() const
 {
 	WINDOWPLACEMENT placement = {};
@@ -248,19 +236,9 @@ void BrowserWindowFake::NotifyTopLevelMenuClosed()
 {
 }
 
-void BrowserWindowFake::MenuItemSelected(HMENU menu, WORD indexOrId, UINT flags)
+void BrowserWindowFake::SetMenuHelpText(const std::wstring &text)
 {
-	UNREFERENCED_PARAMETER(menu);
-	UNREFERENCED_PARAMETER(indexOrId);
-	UNREFERENCED_PARAMETER(flags);
-}
-
-boost::signals2::connection BrowserWindowFake::AddMenuHelpTextRequestObserver(
-	const MenuHelpTextRequestSignal::slot_type &observer)
-{
-	UNREFERENCED_PARAMETER(observer);
-
-	return {};
+	UNREFERENCED_PARAMETER(text);
 }
 
 void BrowserWindowFake::SetWorkspaceBounds(const RECT &bounds)

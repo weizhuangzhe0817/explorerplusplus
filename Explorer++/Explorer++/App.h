@@ -8,7 +8,6 @@
 #include "AppController.h"
 #include "AppServices.h"
 #include "ApplicationModel.h"
-#include "AsyncIconFetcherImpl.h"
 #include "BrowserList.h"
 #include "BrowserWindowFactoryImpl.h"
 #include "CommandLine.h"
@@ -23,6 +22,7 @@
 #include "FrequentLocationsTracker.h"
 #include "HistoryModel.h"
 #include "HistoryTracker.h"
+#include "IconFetcherImpl.h"
 #include "ModelessDialogList.h"
 #include "PlatformContextImpl.h"
 #include "Plugins/PluginCommandManager.h"
@@ -32,6 +32,7 @@
 #include "Runtime.h"
 #include "ShellBrowser/NavigationEvents.h"
 #include "ShellBrowser/ShellBrowserEvents.h"
+#include "ShellIconLoaderImpl.h"
 #include "ShellNameParserImpl.h"
 #include "ShellWatcherManager.h"
 #include "TabEvents.h"
@@ -41,6 +42,7 @@
 #include "WindowThemeManagerImpl.h"
 #include "../Helper/CachedIcons.h"
 #include "../Helper/ClipboardWatcherImpl.h"
+#include "../Helper/FileActionHandlerImpl.h"
 #include "../Helper/UniqueResources.h"
 #include <boost/core/noncopyable.hpp>
 #include <wil/resource.h>
@@ -110,7 +112,8 @@ private:
 	ThemeManager m_themeManager;
 	WindowThemeManagerImpl m_windowThemeManager;
 	CachedIcons m_cachedIcons;
-	AsyncIconFetcherImpl m_iconFetcher;
+	IconFetcherImpl m_iconFetcher;
+	ShellIconLoaderImpl m_shellIconLoader;
 	BrowserList m_browserList;
 	std::unique_ptr<BrowserWindowFactoryImpl> m_browserWindowFactory;
 	ModelessDialogList m_modelessDialogList;
@@ -133,6 +136,9 @@ private:
 
 	DriveWatcherImpl m_driveWatcher;
 	DriveModel m_driveModel;
+
+	// This is used to provide undo support for some file operations.
+	FileActionHandlerImpl m_fileActionHandler;
 
 	// Plugins
 	Plugins::PluginMenuItemsRegistry m_pluginMenuItemsRegistry;

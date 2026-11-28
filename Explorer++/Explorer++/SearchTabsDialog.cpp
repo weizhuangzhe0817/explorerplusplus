@@ -19,7 +19,7 @@
 #include <glog/logging.h>
 
 SearchTabsDialog *SearchTabsDialog::Create(HWND parent, std::unique_ptr<SearchTabsModel> model,
-	const TabList *tabList, AsyncIconFetcher *iconFetcher, const KeyboardState *keyboardState,
+	const TabList *tabList, IconFetcher *iconFetcher, const KeyboardState *keyboardState,
 	const AcceleratorManager *acceleratorManager, const ResourceLoader *resourceLoader)
 {
 	return new SearchTabsDialog(parent, std::move(model), tabList, iconFetcher, keyboardState,
@@ -27,7 +27,7 @@ SearchTabsDialog *SearchTabsDialog::Create(HWND parent, std::unique_ptr<SearchTa
 }
 
 SearchTabsDialog::SearchTabsDialog(HWND parent, std::unique_ptr<SearchTabsModel> model,
-	const TabList *tabList, AsyncIconFetcher *iconFetcher, const KeyboardState *keyboardState,
+	const TabList *tabList, IconFetcher *iconFetcher, const KeyboardState *keyboardState,
 	const AcceleratorManager *acceleratorManager, const ResourceLoader *resourceLoader) :
 	BaseDialog(resourceLoader, IDD_SEARCH_TABS, parent, BaseDialog::DialogSizingType::Both),
 	m_model(std::move(model)),
@@ -53,14 +53,6 @@ INT_PTR SearchTabsDialog::OnInitDialog()
 	m_listView->SizeLastColumnToFill();
 
 	return FALSE;
-}
-
-wil::unique_hicon SearchTabsDialog::GetDialogIcon(int iconWidth, int iconHeight) const
-{
-	UNREFERENCED_PARAMETER(iconWidth);
-	UNREFERENCED_PARAMETER(iconHeight);
-
-	return wil::unique_hicon(LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_MAIN)));
 }
 
 std::vector<ResizableDialogControl> SearchTabsDialog::GetResizableControls()

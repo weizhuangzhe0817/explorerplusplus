@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "ShellBrowserImpl.h"
 #include "AppServices.h"
+#include "BrowserView.h"
 #include "BrowserWindow.h"
 #include "ClipboardOperations.h"
 #include "ColorRuleModel.h"
@@ -16,7 +17,6 @@
 #include "FileOperations.h"
 #include "FileProgressSink.h"
 #include "FolderView.h"
-#include "IconFetcherImpl.h"
 #include "ItemData.h"
 #include "MainResource.h"
 #include "MassRenameDialog.h"
@@ -31,6 +31,7 @@
 #include "ShellNavigationController.h"
 #include "SortModes.h"
 #include "SplitFileDialog.h"
+#include "TabBar.h"
 #include "ViewModeHelper.h"
 #include "ViewModes.h"
 #include "WildcardSelectDialog.h"
@@ -42,17 +43,18 @@
 #include "../Helper/FileActionHandler.h"
 #include "../Helper/FileDialogs.h"
 #include "../Helper/ListViewHelper.h"
+#include "../Helper/ScopedDropTargetRegistration.h"
 #include "../Helper/ShellHelper.h"
+#include "../Helper/WindowSubclass.h"
 #include <wil/com.h>
 #include <commoncontrols.h>
 #include <list>
 #include <ranges>
 
 ShellBrowserImpl::ShellBrowserImpl(const PreservedShellBrowser &preservedShellBrowser,
-	BrowserWindow *browser, AppServices *appServices, HINSTANCE resourceInstance,
-	FileActionHandler *fileActionHandler) :
+	BrowserWindow *browser, AppServices *appServices, HINSTANCE resourceInstance) :
 	ShellBrowserImpl(preservedShellBrowser.folderSettings, &preservedShellBrowser.folderColumns,
-		browser, appServices, resourceInstance, fileActionHandler)
+		browser, appServices, resourceInstance)
 {
 	m_navigationController = std::make_unique<ShellNavigationController>(this, browser,
 		&m_navigationManager, appServices->GetNavigationEvents(), preservedShellBrowser.history,
@@ -63,10 +65,8 @@ ShellBrowserImpl::ShellBrowserImpl(const PreservedShellBrowser &preservedShellBr
 
 ShellBrowserImpl::ShellBrowserImpl(const PidlAbsolute &initialPidl,
 	const FolderSettings &folderSettings, const FolderColumns *initialColumns,
-	BrowserWindow *browser, AppServices *appServices, HINSTANCE resourceInstance,
-	FileActionHandler *fileActionHandler) :
-	ShellBrowserImpl(folderSettings, initialColumns, browser, appServices, resourceInstance,
-		fileActionHandler)
+	BrowserWindow *browser, AppServices *appServices, HINSTANCE resourceInstance) :
+	ShellBrowserImpl(folderSettings, initialColumns, browser, appServices, resourceInstance)
 {
 	m_navigationController = std::make_unique<ShellNavigationController>(this, browser,
 		&m_navigationManager, appServices->GetNavigationEvents(), initialPidl);
@@ -76,10 +76,9 @@ ShellBrowserImpl::ShellBrowserImpl(const PidlAbsolute &initialPidl,
 
 ShellBrowserImpl::ShellBrowserImpl(const FolderSettings &folderSettings,
 	const FolderColumns *initialColumns, BrowserWindow *browser, AppServices *appServices,
-	HINSTANCE resourceInstance, FileActionHandler *fileActionHandler) :
-	ShellDropTargetWindow(CreateListView(browser->GetHWND())),
-	m_listView(GetHWND()),
-	m_owner(browser->GetHWND()),
+	HINSTANCE resourceInstance) :
+	m_listView(CreateListView(browser->GetView()->GetHWND())),
+	m_owner(browser->GetView()->GetHWND()),
 	m_browser(browser),
 	m_appServices(appServices),
 	m_shellEnumerator(std::make_shared<ShellEnumeratorImpl>(m_owner)),
@@ -92,14 +91,12 @@ ShellBrowserImpl::ShellBrowserImpl(const FolderSettings &folderSettings,
 			: appServices->GetRuntime()->GetInlineExecutor()),
 	m_progressCursor(LoadCursor(nullptr, IDC_APPSTARTING)),
 	m_commandTarget(browser->GetCommandTargetManager(), this),
-	m_fileActionHandler(fileActionHandler),
-	m_fontSetter(GetHWND(), appServices->GetConfig()),
-	m_tooltipFontSetter(reinterpret_cast<HWND>(SendMessage(GetHWND(), LVM_GETTOOLTIPS, 0, 0)),
+	m_fontSetter(m_listView, appServices->GetConfig()),
+	m_tooltipFontSetter(reinterpret_cast<HWND>(SendMessage(m_listView, LVM_GETTOOLTIPS, 0, 0)),
 		appServices->GetConfig()),
 	m_columnThreadPool(1, std::bind(CoInitializeEx, nullptr, COINIT_APARTMENTTHREADED),
 		CoUninitialize),
 	m_columnResultIDCounter(0),
-	m_cachedIcons(appServices->GetCachedIcons()),
 	m_thumbnailThreadPool(1, std::bind(CoInitializeEx, nullptr, COINIT_APARTMENTTHREADED),
 		CoUninitialize),
 	m_thumbnailResultIDCounter(0),
@@ -115,11 +112,9 @@ ShellBrowserImpl::ShellBrowserImpl(const FolderSettings &folderSettings,
 	m_folderSettings(folderSettings),
 	m_shellWindowRegistered(false),
 	m_folderColumns(initialColumns ? *initialColumns
-								   : appServices->GetConfig()->globalFolderSettings.folderColumns),
-	m_weakPtrFactory(this)
+								   : appServices->GetConfig()->globalFolderSettings.folderColumns)
 {
 	InitializeListView();
-	m_iconFetcher = std::make_unique<IconFetcherImpl>(m_listView, m_cachedIcons);
 
 	m_connections.push_back(m_appServices->GetNavigationEvents()->AddStartedObserver(
 		std::bind_front(&ShellBrowserImpl::OnNavigationStarted, this),
@@ -142,12 +137,7 @@ ShellBrowserImpl::ShellBrowserImpl(const FolderSettings &folderSettings,
 	m_nActiveColumns = 0;
 	m_middleButtonItem = -1;
 
-	m_uniqueFolderId = 0;
-
 	m_PreviousSortColumnExists = false;
-
-	FAIL_FAST_IF_FAILED(GetDefaultFolderIconIndex(m_iFolderIcon));
-	FAIL_FAST_IF_FAILED(GetDefaultFileIconIndex(m_iFileIcon));
 
 	m_shellWindows = winrt::try_create_instance<IShellWindows>(CLSID_ShellWindows, CLSCTX_ALL);
 }
@@ -187,6 +177,9 @@ HWND ShellBrowserImpl::CreateListView(HWND parent)
 
 void ShellBrowserImpl::InitializeListView()
 {
+	m_dropTargetRegistration = std::make_unique<ScopedDropTargetRegistration>(m_listView,
+		static_cast<DropTargetDelegate *>(this));
+
 	auto dwExtendedStyle = ListView_GetExtendedListViewStyle(m_listView);
 
 	if (m_config->useFullRowSelect.get())
@@ -494,11 +487,11 @@ void ShellBrowserImpl::SetFirstColumnTextToFilename()
 	}
 }
 
-void ShellBrowserImpl::CycleViewMode(bool cycleForward)
+void ShellBrowserImpl::CycleViewMode(ViewModeCycleDirection direction)
 {
 	ViewMode newViewMode;
 
-	if (cycleForward)
+	if (direction == ShellBrowser::ViewModeCycleDirection::Forward)
 	{
 		newViewMode = GetNextViewMode(VIEW_MODES, m_folderSettings.viewMode);
 	}
@@ -881,6 +874,8 @@ bool ShellBrowserImpl::GetShowHidden() const
 void ShellBrowserImpl::SetShowHidden(bool showHidden)
 {
 	m_folderSettings.showHidden = showHidden;
+
+	m_navigationController->Refresh();
 }
 
 std::vector<SortMode> ShellBrowserImpl::GetAvailableSortModes() const
@@ -914,11 +909,6 @@ void ShellBrowserImpl::QueueRename(PCIDLIST_ABSOLUTE pidlItem)
 	}
 
 	ListView_EditLabel(m_listView, *index);
-}
-
-int ShellBrowserImpl::GetUniqueFolderId() const
-{
-	return m_uniqueFolderId;
 }
 
 BasicItemInfo_t ShellBrowserImpl::getBasicItemInfo(int internalIndex) const
@@ -963,7 +953,7 @@ void ShellBrowserImpl::DeleteSelectedItems(bool permanent)
 		return;
 	}
 
-	m_fileActionHandler->DeleteFiles(m_listView, pidls, permanent, false);
+	m_appServices->GetFileActionHandler()->DeleteFiles(m_listView, pidls, permanent, false);
 }
 
 void ShellBrowserImpl::StartRenamingSelectedItems()
@@ -1027,7 +1017,7 @@ void ShellBrowserImpl::StartRenamingMultipleItems(const std::vector<PidlAbsolute
 	}
 
 	auto *massRenameDialog = MassRenameDialog::Create(m_resourceLoader, m_listView,
-		fullFilenameList, m_fileActionHandler, m_acceleratorManager);
+		fullFilenameList, m_appServices->GetFileActionHandler(), m_acceleratorManager);
 	massRenameDialog->ShowModalDialog();
 }
 
@@ -1113,6 +1103,21 @@ void ShellBrowserImpl::RestoreStateOfCutItems()
 	}
 }
 
+void ShellBrowserImpl::Paste()
+{
+	auto serviceProvider = winrt::make_self<ServiceProvider>();
+	serviceProvider->RegisterService(IID_IFolderView,
+		winrt::make<FolderView>(m_weakPtrFactory.GetWeakPtr()));
+
+	auto getWindowCallback = [weakSelf = m_weakPtrFactory.GetWeakPtr()]
+	{
+		return weakSelf ? weakSelf->m_browser->GetView()->GetHWND() : nullptr;
+	};
+
+	ClipboardOperations::Paste(m_clipboardStore, m_directoryState.pidlDirectory, getWindowCallback,
+		serviceProvider.get(), m_appServices->GetRuntime(), m_resourceLoader);
+}
+
 void ShellBrowserImpl::PasteShortcut()
 {
 	auto serviceProvider = winrt::make_self<ServiceProvider>();
@@ -1125,17 +1130,19 @@ void ShellBrowserImpl::PasteShortcut()
 
 void ShellBrowserImpl::PasteHardLinks()
 {
-	auto pastedItems = ClipboardOperations::PasteHardLinks(m_clipboardStore, GetDirectoryPath());
-	OnInternalPaste(pastedItems);
+	auto pastedItems =
+		ClipboardOperations::PasteHardLinks(m_clipboardStore, m_directoryState.pidlDirectory.Raw());
+	SelectPastedItems(pastedItems);
 }
 
 void ShellBrowserImpl::PasteSymLinks()
 {
-	auto pastedItems = ClipboardOperations::PasteSymLinks(m_clipboardStore, GetDirectoryPath());
-	OnInternalPaste(pastedItems);
+	auto pastedItems =
+		ClipboardOperations::PasteSymLinks(m_clipboardStore, m_directoryState.pidlDirectory.Raw());
+	SelectPastedItems(pastedItems);
 }
 
-void ShellBrowserImpl::OnInternalPaste(const ClipboardOperations::PastedItems &pastedItems)
+void ShellBrowserImpl::SelectPastedItems(const ClipboardOperations::PastedItems &pastedItems)
 {
 	std::vector<PidlAbsolute> pidls;
 
@@ -1196,6 +1203,19 @@ bool ShellBrowserImpl::IsCommandEnabled(int command) const
 	case IDM_EDIT_COPYTOFOLDER:
 	case IDM_EDIT_COPY:
 		return DoAllSelectedItemsHaveAttributes(SFGAO_CANCOPY);
+
+	case IDM_EDIT_PASTE:
+		return CanPasteInDirectory(m_clipboardStore, m_directoryState.pidlDirectory.Raw(),
+			PasteType::Normal);
+
+	case IDM_EDIT_PASTESHORTCUT:
+		return CanPasteInDirectory(m_clipboardStore, m_directoryState.pidlDirectory.Raw(),
+			PasteType::Shortcut);
+
+	case IDM_EDIT_PASTEHARDLINK:
+	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
+		return ClipboardOperations::CanPasteLinkInDirectory(m_clipboardStore,
+			m_directoryState.pidlDirectory.Raw());
 	}
 
 	return false;
@@ -1239,6 +1259,22 @@ void ShellBrowserImpl::ExecuteCommand(int command)
 
 	case IDM_EDIT_COPY:
 		CopySelectedItemsToClipboard(ClipboardAction::Copy);
+		break;
+
+	case IDM_EDIT_PASTE:
+		Paste();
+		break;
+
+	case IDM_EDIT_PASTESHORTCUT:
+		PasteShortcut();
+		break;
+
+	case IDM_EDIT_PASTEHARDLINK:
+		PasteHardLinks();
+		break;
+
+	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
+		PasteSymLinks();
 		break;
 
 	case IDM_EDIT_MOVETOFOLDER:
@@ -1403,6 +1439,37 @@ std::optional<std::vector<std::wstring>> ShellBrowserImpl::GetFilePathsForMerge(
 	}
 
 	return items;
+}
+
+void ShellBrowserImpl::ShowLinkTarget()
+{
+	int index = ListView_GetNextItem(m_listView, -1, LVNI_FOCUSED | LVNI_SELECTED);
+
+	if (index == -1)
+	{
+		return;
+	}
+
+	const auto &item = GetItemByIndex(index);
+
+	PidlAbsolute target;
+	HRESULT hr = MaybeResolveLinkTarget(m_listView, item.pidlComplete.Raw(), target);
+
+	if (FAILED(hr))
+	{
+		return;
+	}
+
+	PidlAbsolute targetParent = target;
+
+	if (!targetParent.RemoveLastItem())
+	{
+		return;
+	}
+
+	auto navigateParams = NavigateParams::Normal(targetParent.Raw());
+	navigateParams.itemsToSelect = { target };
+	m_browser->GetActiveTabBar()->CreateNewTab(navigateParams, { .selected = true });
 }
 
 void ShellBrowserImpl::CopySelectedItemsToFolder(TransferAction action)

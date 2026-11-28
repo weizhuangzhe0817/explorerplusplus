@@ -5,17 +5,21 @@
 #include "stdafx.h"
 #include "BrowserCommandController.h"
 #include "AboutDialog.h"
+#include "AddressBarView.h"
 #include "AppController.h"
 #include "AppInfo.h"
 #include "AppServices.h"
 #include "Bookmarks/BookmarkHelper.h"
+#include "Bookmarks/UI/ManageBookmarksDialog.h"
 #include "BrowserCommands.h"
+#include "BrowserView.h"
 #include "BrowserWindow.h"
 #include "Config.h"
 #include "CustomizeColorsDialog.h"
 #include "DisplayColoursDialog.h"
 #include "MainResource.h"
 #include "ModelessDialogHelper.h"
+#include "OptionsDialog.h"
 #include "PlatformContext.h"
 #include "ScriptingDialog.h"
 #include "SearchDialog.h"
@@ -29,6 +33,7 @@
 #include "UpdateCheckDialog.h"
 #include "../Helper/ClipboardHelper.h"
 #include "../Helper/DpiCompatibility.h"
+#include "../Helper/FileActionHandler.h"
 #include <memory>
 
 using namespace std::string_literals;
@@ -85,6 +90,9 @@ bool BrowserCommandController::IsCommandEnabled(int command) const
 	case IDM_FILE_OPENCOMMANDPROMPT:
 	case IDM_FILE_OPENCOMMANDPROMPTADMINISTRATOR:
 		return CanStartCommandPrompt();
+
+	case IDM_EDIT_UNDO:
+		return m_appServices->GetFileActionHandler()->CanUndo();
 
 	case IDM_EDIT_SELECTNONE:
 		return GetActiveShellBrowser()->CanClearSelection();
@@ -220,6 +228,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		m_appServices->GetAppController()->TryExit();
 		break;
 
+	case IDM_EDIT_UNDO:
+		m_appServices->GetFileActionHandler()->Undo();
+		break;
+
 	case IDM_EDIT_SELECTALL:
 		GetActiveShellBrowser()->SelectAllItems();
 		break;
@@ -238,6 +250,14 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 
 	case IDM_EDIT_WILDCARDDESELECT:
 		GetActiveShellBrowser()->StartWildcardSelection(SelectionType::Deselect);
+		break;
+
+	case IDM_EDIT_RESOLVELINK:
+		GetActiveShellBrowser()->ShowLinkTarget();
+		break;
+
+	case IDM_VIEW_DUAL_PANE:
+		m_config->dualPane = !m_config->dualPane;
 		break;
 
 	case IDM_VIEW_STATUSBAR:
@@ -267,6 +287,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 	case IDM_VIEW_AUTOARRANGE:
 		GetActiveShellBrowser()->SetAutoArrangeEnabled(
 			!GetActiveShellBrowser()->IsAutoArrangeEnabled());
+		break;
+
+	case IDM_VIEW_SHOWHIDDENFILES:
+		GetActiveShellBrowser()->SetShowHidden(!GetActiveShellBrowser()->GetShowHidden());
 		break;
 
 	case IDM_VIEW_REFRESH:
@@ -365,10 +389,27 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		GoToPath(WSL_DISTRIBUTIONS_PATH, disposition);
 		break;
 
+	case IDM_BOOKMARKS_BOOKMARK_THIS_TAB:
+		BookmarkHelper::AddBookmarkItem(m_appServices->GetBookmarkTree(),
+			BookmarkItem::Type::Bookmark, nullptr, std::nullopt, m_browser->GetView()->GetHWND(),
+			m_browser, m_appServices->GetAcceleratorManager(), m_appServices->GetResourceLoader(),
+			m_appServices->GetPlatformContext());
+		break;
+
 	case IDM_BOOKMARKS_BOOKMARK_ALL_TABS:
 		BookmarkHelper::BookmarkAllTabs(m_appServices->GetBookmarkTree(), m_browser,
 			m_appServices->GetPlatformContext(), m_appServices->GetAcceleratorManager(),
 			m_appServices->GetResourceLoader());
+		break;
+
+	case IDM_BOOKMARKS_MANAGE_BOOKMARKS:
+		CreateOrSwitchToModelessDialog(m_appServices->GetModelessDialogList(),
+			L"ManageBookmarksDialog",
+			[this]
+			{
+				return ManageBookmarksDialog::Create(m_browser->GetView()->GetHWND(),
+					m_appServices);
+			});
 		break;
 
 	case IDM_TOOLS_SEARCH:
@@ -381,6 +422,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 
 	case IDM_TOOLS_RUNSCRIPT:
 		OnRunScript();
+		break;
+
+	case IDM_TOOLS_OPTIONS:
+		OnShowOptions();
 		break;
 
 	case IDM_WINDOW_SEARCH_TABS:
@@ -405,6 +450,22 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 
 	case IDA_SELECT_NEXT_TAB:
 		m_browser->GetActiveTabBar()->SelectAdjacentTab(TabBar::SelectionDirection::Next);
+		break;
+
+	case IDA_ADDRESSBAR:
+		m_browser->GetView()->GetAddressBarView()->Focus();
+		break;
+
+	case IDA_COMBODROPDOWN:
+		m_browser->GetView()->GetAddressBarView()->ShowDropDown();
+		break;
+
+	case IDA_PREVIOUSWINDOW:
+		m_browser->GetView()->FocusNextWindow(BrowserView::FocusChangeDirection::Previous);
+		break;
+
+	case IDA_NEXTWINDOW:
+		m_browser->GetView()->FocusNextWindow(BrowserView::FocusChangeDirection::Next);
 		break;
 
 	case IDA_DUPLICATE_TAB:
@@ -434,6 +495,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		m_appServices->GetTabRestorer()->RestoreLastTab();
 		break;
 
+	case IDM_CYCLE_VIEW:
+		GetActiveShellBrowser()->CycleViewMode(ShellBrowser::ViewModeCycleDirection::Forward);
+		break;
+
 	default:
 		DCHECK(false);
 		break;
@@ -454,6 +519,10 @@ bool BrowserCommandController::IsCommandContextSensitive(int command) const
 	case IDM_FILE_PROPERTIES:
 	case IDM_EDIT_CUT:
 	case IDM_EDIT_COPY:
+	case IDM_EDIT_PASTE:
+	case IDM_EDIT_PASTESHORTCUT:
+	case IDM_EDIT_PASTEHARDLINK:
+	case IDM_EDIT_PASTE_SYMBOLIC_LINK:
 	case IDM_EDIT_MOVETOFOLDER:
 	case IDM_EDIT_COPYTOFOLDER:
 		return true;
@@ -567,7 +636,7 @@ void BrowserCommandController::OnResetMainFontSize()
 void BrowserCommandController::OnChangeDisplayColors()
 {
 	auto *displayColoursDialog =
-		DisplayColoursDialog::Create(m_browser->GetHWND(), m_browser, m_appServices);
+		DisplayColoursDialog::Create(m_browser->GetView()->GetHWND(), m_browser, m_appServices);
 	displayColoursDialog->ShowModalDialog();
 }
 
@@ -663,16 +732,16 @@ void BrowserCommandController::OnSearch()
 	CreateOrSwitchToModelessDialog(m_appServices->GetModelessDialogList(), L"SearchDialog",
 		[this]
 		{
-			return SearchDialog::Create(m_appServices->GetResourceLoader(), m_browser->GetHWND(),
-				GetActiveShellBrowser()->GetDirectoryPath(), m_appServices->GetBrowserList(),
-				m_appServices->GetAcceleratorManager());
+			return SearchDialog::Create(m_appServices->GetResourceLoader(),
+				m_browser->GetView()->GetHWND(), GetActiveShellBrowser()->GetDirectoryPath(),
+				m_appServices->GetBrowserList(), m_appServices->GetAcceleratorManager());
 		});
 }
 
 void BrowserCommandController::OnCustomizeColors()
 {
 	auto *customizeColorsDialog = CustomizeColorsDialog::Create(m_appServices->GetResourceLoader(),
-		m_browser->GetHWND(), m_appServices->GetColorRuleModel());
+		m_browser->GetView()->GetHWND(), m_appServices->GetColorRuleModel());
 	customizeColorsDialog->ShowModalDialog();
 }
 
@@ -681,8 +750,20 @@ void BrowserCommandController::OnRunScript()
 	CreateOrSwitchToModelessDialog(m_appServices->GetModelessDialogList(), L"ScriptingDialog",
 		[this]
 		{
-			return ScriptingDialog::Create(m_appServices->GetResourceLoader(), m_browser->GetHWND(),
-				m_appServices);
+			return ScriptingDialog::Create(m_appServices->GetResourceLoader(),
+				m_browser->GetView()->GetHWND(), m_appServices);
+		});
+}
+
+void BrowserCommandController::OnShowOptions()
+{
+	CreateOrSwitchToModelessDialog(m_appServices->GetModelessDialogList(), L"OptionsDialog",
+		[this]
+		{
+			return OptionsDialog::Create(m_appServices->GetResourceLoader(),
+				m_browser->GetView()->GetHWND(), m_appServices->GetAppController(), m_config,
+				m_appServices->GetDarkModeManager(), m_appServices->GetWindowThemeManager(),
+				m_appServices->GetTabList());
 		});
 }
 
@@ -695,8 +776,9 @@ void BrowserCommandController::OnSearchTabs()
 				m_appServices->GetTabEvents(), m_appServices->GetShellBrowserEvents(),
 				m_appServices->GetNavigationEvents());
 
-			return SearchTabsDialog::Create(m_browser->GetHWND(), std::move(searchTabsModel),
-				m_appServices->GetTabList(), m_appServices->GetAsyncIconFetcher(),
+			return SearchTabsDialog::Create(m_browser->GetView()->GetHWND(),
+				std::move(searchTabsModel), m_appServices->GetTabList(),
+				m_appServices->GetIconFetcher(),
 				m_appServices->GetPlatformContext()->GetKeyboardState(),
 				m_appServices->GetAcceleratorManager(), m_appServices->GetResourceLoader());
 		});
@@ -709,15 +791,15 @@ void BrowserCommandController::OnOpenOnlineDocumentation()
 
 void BrowserCommandController::OnCheckForUpdates()
 {
-	auto *updateCheckDialog =
-		UpdateCheckDialog::Create(m_appServices->GetResourceLoader(), m_browser->GetHWND());
+	auto *updateCheckDialog = UpdateCheckDialog::Create(m_appServices->GetResourceLoader(),
+		m_browser->GetView()->GetHWND());
 	updateCheckDialog->ShowModalDialog();
 }
 
 void BrowserCommandController::OnAbout()
 {
 	auto *aboutDialog =
-		AboutDialog::Create(m_appServices->GetResourceLoader(), m_browser->GetHWND());
+		AboutDialog::Create(m_appServices->GetResourceLoader(), m_browser->GetView()->GetHWND());
 	aboutDialog->ShowModalDialog();
 }
 

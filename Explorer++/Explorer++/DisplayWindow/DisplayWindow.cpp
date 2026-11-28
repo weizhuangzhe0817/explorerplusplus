@@ -21,10 +21,10 @@
 #include "stdafx.h"
 #include "DisplayWindow.h"
 #include "AppServices.h"
-#include "AsyncIconFetcher.h"
 #include "BrowserWindow.h"
 #include "Config.h"
 #include "DisplayWindowContextMenu.h"
+#include "IconFetcher.h"
 #include "MainResource.h"
 #include "PopupMenuView.h"
 #include "ShellBrowser/NavigationEvents.h"
@@ -68,7 +68,7 @@ DisplayWindow::DisplayWindow(HWND parent, Mode mode, BrowserWindow *browser,
 	m_hwnd(CreateDisplayWindow(parent)),
 	m_mode(mode),
 	m_browser(browser),
-	m_iconFetcher(appServices->GetAsyncIconFetcher()),
+	m_iconFetcher(appServices->GetIconFetcher()),
 	m_config(config),
 	m_acceleratorManager(appServices->GetAcceleratorManager()),
 	m_resourceLoader(appServices->GetResourceLoader()),
@@ -607,11 +607,24 @@ LONG DisplayWindow::OnMouseMove(LPARAM lParam)
 		prevCursorPos.x = cursorPos.x;
 		prevCursorPos.y = cursorPos.y;
 
-		/* Notify the main window, so that it can redraw/reposition
-		its other windows. */
-		SendMessage(GetParent(m_hwnd), WM_USER_DISPLAYWINDOWRESIZED,
-			MAKEWPARAM(std::max(rc.right - cursorPos.x, 0L), std::max(rc.bottom - cursorPos.y, 0L)),
-			0);
+		ResizeDimension dimension;
+		int updatedSize;
+
+		if (m_config->displayWindowVertical.get())
+		{
+			dimension = ResizeDimension::Width;
+			updatedSize = rc.right - cursorPos.x;
+		}
+		else
+		{
+			dimension = ResizeDimension::Height;
+			updatedSize = rc.bottom - cursorPos.y;
+		}
+
+		if (m_resizeRequestedCallback)
+		{
+			m_resizeRequestedCallback(dimension, updatedSize);
+		}
 	}
 
 	if ((m_config->displayWindowVertical.get() && cursorPos.x <= (rc.left + 5))
@@ -742,4 +755,9 @@ void DisplayWindow::OnSetThumbnailFile(WPARAM wParam, LPARAM lParam)
 		m_bThumbnailExtractionFailed = FALSE;
 		StringCchCopy(m_ImageFile, std::size(m_ImageFile), (TCHAR *) wParam);
 	}
+}
+
+void DisplayWindow::SetResizeRequestedCallback(ResizeRequestedCallback callback)
+{
+	m_resizeRequestedCallback = callback;
 }

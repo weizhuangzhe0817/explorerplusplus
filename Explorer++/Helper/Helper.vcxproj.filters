@@ -37,9 +37,6 @@
     <ClCompile Include="SetDefaultFileManager.cpp">
       <Filter>Shell\Shell Integration</Filter>
     </ClCompile>
-    <ClCompile Include="DropHandler.cpp">
-      <Filter>Data Exchange\Drag and Drop</Filter>
-    </ClCompile>
     <ClCompile Include="DataObjectImpl.cpp">
       <Filter>Data Exchange\Drag and Drop</Filter>
     </ClCompile>
@@ -55,7 +52,7 @@
     <ClCompile Include="DriveInfo.cpp">
       <Filter>Miscellaneous</Filter>
     </ClCompile>
-    <ClCompile Include="FileActionHandler.cpp">
+    <ClCompile Include="FileActionHandlerImpl.cpp">
       <Filter>Miscellaneous</Filter>
     </ClCompile>
     <ClCompile Include="Helper.cpp">
@@ -118,17 +115,14 @@
     <ClCompile Include="ClipboardHelper.cpp">
       <Filter>Data Exchange\Clipboard</Filter>
     </ClCompile>
-    <ClCompile Include="DropTargetWindow.cpp">
+    <ClCompile Include="WindowDropTarget.cpp">
       <Filter>Data Exchange\Drag and Drop</Filter>
     </ClCompile>
-    <ClCompile Include="ShellDropTargetWindow.cpp">
+    <ClCompile Include="ShellDropTargetDelegate.cpp">
       <Filter>Data Exchange\Drag and Drop</Filter>
     </ClCompile>
     <ClCompile Include="ServiceProviderBase.cpp">
       <Filter>COM</Filter>
-    </ClCompile>
-    <ClCompile Include="GdiplusHelper.cpp">
-      <Filter>Miscellaneous</Filter>
     </ClCompile>
     <ClCompile Include="DetoursHelper.cpp">
       <Filter>Miscellaneous</Filter>
@@ -138,9 +132,6 @@
     </ClCompile>
     <ClCompile Include="Pidl.cpp">
       <Filter>Shell</Filter>
-    </ClCompile>
-    <ClCompile Include="ScopedBitmapLock.cpp">
-      <Filter>Miscellaneous</Filter>
     </ClCompile>
     <ClCompile Include="UniqueThreadId.cpp">
       <Filter>Miscellaneous</Filter>
@@ -211,6 +202,12 @@
     <ClCompile Include="ScopedDCState.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="ScopedDropTargetRegistration.cpp">
+      <Filter>Data Exchange\Drag and Drop</Filter>
+    </ClCompile>
+    <ClCompile Include="OleWindow.cpp">
+      <Filter>COM</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="MessageForwarder.h">
@@ -231,9 +228,6 @@
     <ClInclude Include="ListViewHelper.h">
       <Filter>Control Support</Filter>
     </ClInclude>
-    <ClInclude Include="DropHandler.h">
-      <Filter>Data Exchange\Drag and Drop</Filter>
-    </ClInclude>
     <ClInclude Include="DataObjectImpl.h">
       <Filter>Data Exchange\Drag and Drop</Filter>
     </ClInclude>
@@ -249,7 +243,7 @@
     <ClInclude Include="DriveInfo.h">
       <Filter>Miscellaneous</Filter>
     </ClInclude>
-    <ClInclude Include="FileActionHandler.h">
+    <ClInclude Include="FileActionHandlerImpl.h">
       <Filter>Miscellaneous</Filter>
     </ClInclude>
     <ClInclude Include="Helper.h">
@@ -336,10 +330,10 @@
     <ClInclude Include="ClipboardHelper.h">
       <Filter>Data Exchange\Clipboard</Filter>
     </ClInclude>
-    <ClInclude Include="DropTargetWindow.h">
+    <ClInclude Include="WindowDropTarget.h">
       <Filter>Data Exchange\Drag and Drop</Filter>
     </ClInclude>
-    <ClInclude Include="ShellDropTargetWindow.h">
+    <ClInclude Include="ShellDropTargetDelegate.h">
       <Filter>Data Exchange\Drag and Drop</Filter>
     </ClInclude>
     <ClInclude Include="ServiceProviderBase.h">
@@ -357,16 +351,10 @@
     <ClInclude Include="Pidl.h">
       <Filter>Shell</Filter>
     </ClInclude>
-    <ClInclude Include="GdiplusHelper.h">
-      <Filter>Miscellaneous</Filter>
-    </ClInclude>
     <ClInclude Include="DetoursHelper.h">
       <Filter>Miscellaneous</Filter>
     </ClInclude>
     <ClInclude Include="ResourceHelper.h">
-      <Filter>Miscellaneous</Filter>
-    </ClInclude>
-    <ClInclude Include="ScopedBitmapLock.h">
       <Filter>Miscellaneous</Filter>
     </ClInclude>
     <ClInclude Include="UniqueVariableSizeStruct.h">
@@ -485,6 +473,18 @@
     </ClInclude>
     <ClInclude Include="ScopedDCState.h">
       <Filter>Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ScopedDropTargetRegistration.h">
+      <Filter>Data Exchange\Drag and Drop</Filter>
+    </ClInclude>
+    <ClInclude Include="DropTargetDelegate.h">
+      <Filter>Data Exchange\Drag and Drop</Filter>
+    </ClInclude>
+    <ClInclude Include="FileActionHandler.h">
+      <Filter>Miscellaneous</Filter>
+    </ClInclude>
+    <ClInclude Include="OleWindow.h">
+      <Filter>COM</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
