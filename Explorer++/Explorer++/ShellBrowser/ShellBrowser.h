@@ -73,6 +73,7 @@ public:
 	virtual void SetAutoArrangeEnabled(bool enabled) = 0;
 	virtual bool CanAutoSizeColumns() const = 0;
 	virtual void AutoSizeColumns() = 0;
+	virtual void SaveColumnLayoutAsDefault() = 0;
 
 	virtual bool CanCreateNewFolder() const = 0;
 	virtual void CreateNewFolder() = 0;
@@ -80,10 +81,14 @@ public:
 	virtual void SplitFile() = 0;
 	virtual bool CanMergeFiles() const = 0;
 	virtual void MergeFiles() = 0;
+	virtual bool CanDestroyFiles() const = 0;
+	virtual void DestroyFiles() = 0;
+	virtual bool CanShowLinkTarget() const = 0;
 	virtual void ShowLinkTarget() = 0;
 
 	virtual void SelectAllItems() = 0;
 	virtual void InvertSelection() = 0;
+	virtual void SelectAllOfSameType() = 0;
 	virtual bool CanStartWildcardSelection(SelectionType selectionType) const = 0;
 	virtual void StartWildcardSelection(SelectionType selectionType) = 0;
 	virtual void SelectItemsMatchingPattern(const std::wstring &pattern,
@@ -101,6 +106,8 @@ public:
 
 	virtual bool CanSaveDirectoryListing() const = 0;
 	virtual void SaveDirectoryListing() = 0;
+	virtual bool CanCopyColumnTextToClipboard() const = 0;
+	virtual void CopyColumnTextToClipboard() = 0;
 
 	virtual boost::signals2::connection AddDestroyedObserver(
 		const DestroyedSignal::slot_type &observer) = 0;

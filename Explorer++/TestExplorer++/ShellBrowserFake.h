@@ -57,15 +57,20 @@ public:
 	void SetAutoArrangeEnabled(bool enabled) override;
 	bool CanAutoSizeColumns() const override;
 	void AutoSizeColumns() override;
+	void SaveColumnLayoutAsDefault() override;
 	bool CanCreateNewFolder() const override;
 	void CreateNewFolder() override;
 	bool CanSplitFile() const override;
 	void SplitFile() override;
 	bool CanMergeFiles() const override;
 	void MergeFiles() override;
+	bool CanDestroyFiles() const override;
+	void DestroyFiles() override;
+	bool CanShowLinkTarget() const override;
 	void ShowLinkTarget() override;
 	void SelectAllItems() override;
 	void InvertSelection() override;
+	void SelectAllOfSameType() override;
 	bool CanStartWildcardSelection(SelectionType selectionType) const override;
 	void StartWildcardSelection(SelectionType selectionType) override;
 	void SelectItemsMatchingPattern(const std::wstring &pattern,
@@ -81,6 +86,8 @@ public:
 	void EditFilterSettings() override;
 	bool CanSaveDirectoryListing() const override;
 	void SaveDirectoryListing() override;
+	bool CanCopyColumnTextToClipboard() const override;
+	void CopyColumnTextToClipboard() override;
 	boost::signals2::connection AddDestroyedObserver(
 		const DestroyedSignal::slot_type &observer) override;
 

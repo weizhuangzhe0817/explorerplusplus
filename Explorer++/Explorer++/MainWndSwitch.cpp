@@ -11,55 +11,26 @@
 #include "ApplicationToolbarView.h"
 #include "Bookmarks/UI/BookmarksToolbar.h"
 #include "Bookmarks/UI/Views/BookmarksToolbarView.h"
-#include "Config.h"
 #include "DrivesToolbar.h"
 #include "DrivesToolbarView.h"
-#include "MainRebarView.h"
 #include "MainResource.h"
 #include "MainToolbar.h"
 #include "MenuRanges.h"
 #include "Plugins/PluginCommandManager.h"
-#include "ResourceLoader.h"
 #include "ShellBrowser/ShellBrowserImpl.h"
 #include "TabBar.h"
 #include "../Helper/Controls.h"
-#include "../Helper/EnumHelper.h"
-#include "../Helper/FileActionHandler.h"
-#include <windowsx.h>
 
 LRESULT Explorerplusplus::WindowProcedure(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	switch (msg)
 	{
-	case WM_ACTIVATE:
-		if (OnActivate(LOWORD(wParam), HIWORD(wParam)))
-		{
-			return 0;
-		}
-		break;
-
-	case WM_TIMER:
-		if (wParam == LISTVIEW_ITEM_CHANGED_TIMER_ID)
-		{
-			Tab &selectedTab = GetActivePane()->GetTabBar()->GetSelectedTab();
-
-			UpdateDisplayWindow(selectedTab);
-			m_mainToolbar->UpdateToolbarButtonStates();
-
-			KillTimer(m_hwnd, LISTVIEW_ITEM_CHANGED_TIMER_ID);
-		}
-		break;
-
 	case WM_COMMAND:
 		return CommandHandler(hwnd, reinterpret_cast<HWND>(lParam), LOWORD(wParam), HIWORD(wParam));
 
 	case WM_SIZE:
 		OnSize(static_cast<UINT>(wParam));
 		return 0;
-
-	case WM_NCDESTROY:
-		delete this;
-		break;
 	}
 
 	return DefSubclassProc(hwnd, msg, wParam, lParam);
@@ -119,13 +90,7 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(UINT id, UINT n
 	case IDM_FILE_COPYFOLDERPATH:
 	case IDM_FILE_COPYITEMPATH:
 	case IDM_FILE_COPYUNIVERSALFILEPATHS:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_FILE_COPYCOLUMNTEXT:
-		CopyColumnInfoToClipboard();
-		break;
-
 	case IDM_FILE_SETFILEATTRIBUTES:
 	case IDM_FILE_DELETE:
 	case IDM_FILE_DELETEPERMANENTLY:
@@ -143,15 +108,8 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(UINT id, UINT n
 	case IDM_EDIT_COPYTOFOLDER:
 	case IDM_EDIT_SELECTALL:
 	case IDM_EDIT_INVERTSELECTION:
-	case IDM_EDIT_SELECTNONE:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_EDIT_SELECTALLOFSAMETYPE:
-		HighlightSimilarFiles(m_hActiveListView);
-		SetFocus(m_hActiveListView);
-		break;
-
+	case IDM_EDIT_SELECTNONE:
 	case IDM_EDIT_WILDCARDSELECTION:
 	case IDM_EDIT_WILDCARDDESELECT:
 	case IDM_EDIT_RESOLVELINK:
@@ -177,86 +135,11 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(UINT id, UINT n
 		break;
 
 	case IDM_VIEW_AUTOSIZECOLUMNS:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_VIEW_SAVECOLUMNLAYOUTASDEFAULT:
-	{
-		/* Dump the columns from the current tab, and save
-		them as the default columns for the appropriate folder
-		type.. */
-		const auto &currentColumns = m_pActiveShellBrowser->GetCurrentColumnSet();
-		const auto &pidl = m_pActiveShellBrowser->GetDirectory();
-
-		unique_pidl_absolute pidlDrives;
-		SHGetFolderLocation(nullptr, CSIDL_DRIVES, nullptr, 0, wil::out_param(pidlDrives));
-
-		unique_pidl_absolute pidlControls;
-		SHGetFolderLocation(nullptr, CSIDL_CONTROLS, nullptr, 0, wil::out_param(pidlControls));
-
-		unique_pidl_absolute pidlBitBucket;
-		SHGetFolderLocation(nullptr, CSIDL_BITBUCKET, nullptr, 0, wil::out_param(pidlBitBucket));
-
-		unique_pidl_absolute pidlPrinters;
-		SHGetFolderLocation(nullptr, CSIDL_PRINTERS, nullptr, 0, wil::out_param(pidlPrinters));
-
-		unique_pidl_absolute pidlConnections;
-		SHGetFolderLocation(nullptr, CSIDL_CONNECTIONS, nullptr, 0,
-			wil::out_param(pidlConnections));
-
-		unique_pidl_absolute pidlNetwork;
-		SHGetFolderLocation(nullptr, CSIDL_NETWORK, nullptr, 0, wil::out_param(pidlNetwork));
-
-		IShellFolder *pShellFolder;
-		SHGetDesktopFolder(&pShellFolder);
-
-		if (pShellFolder->CompareIDs(SHCIDS_CANONICALONLY, pidl.Raw(), pidlDrives.get()) == 0)
-		{
-			m_config->globalFolderSettings.folderColumns.myComputerColumns = currentColumns;
-		}
-		else if (pShellFolder->CompareIDs(SHCIDS_CANONICALONLY, pidl.Raw(), pidlControls.get())
-			== 0)
-		{
-			m_config->globalFolderSettings.folderColumns.controlPanelColumns = currentColumns;
-		}
-		else if (pShellFolder->CompareIDs(SHCIDS_CANONICALONLY, pidl.Raw(), pidlBitBucket.get())
-			== 0)
-		{
-			m_config->globalFolderSettings.folderColumns.recycleBinColumns = currentColumns;
-		}
-		else if (pShellFolder->CompareIDs(SHCIDS_CANONICALONLY, pidl.Raw(), pidlPrinters.get())
-			== 0)
-		{
-			m_config->globalFolderSettings.folderColumns.printersColumns = currentColumns;
-		}
-		else if (pShellFolder->CompareIDs(SHCIDS_CANONICALONLY, pidl.Raw(), pidlConnections.get())
-			== 0)
-		{
-			m_config->globalFolderSettings.folderColumns.networkConnectionsColumns = currentColumns;
-		}
-		else if (pShellFolder->CompareIDs(SHCIDS_CANONICALONLY, pidl.Raw(), pidlNetwork.get()) == 0)
-		{
-			m_config->globalFolderSettings.folderColumns.myNetworkPlacesColumns = currentColumns;
-		}
-		else
-		{
-			m_config->globalFolderSettings.folderColumns.realFolderColumns = currentColumns;
-		}
-
-		pShellFolder->Release();
-	}
-	break;
-
 	case IDM_ACTIONS_NEWFOLDER:
 	case IDM_ACTIONS_SPLITFILE:
 	case IDM_ACTIONS_MERGEFILES:
-		m_commandController.ExecuteCommand(id);
-		break;
-
 	case IDM_ACTIONS_DESTROYFILES:
-		OnDestroyFiles();
-		break;
-
 	case IDM_GO_BACK:
 	case IDM_GO_FORWARD:
 	case IDM_GO_UP:
@@ -273,9 +156,6 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(UINT id, UINT n
 	case IDM_GO_PRINTERS:
 	case IDM_GO_NETWORK:
 	case IDM_GO_WSL_DISTRIBUTIONS:
-		m_commandController.ExecuteCommand(id, DetermineOpenDisposition(false));
-		break;
-
 	case IDM_BOOKMARKS_BOOKMARK_THIS_TAB:
 	case IDM_BOOKMARKS_BOOKMARK_ALL_TABS:
 	case IDM_BOOKMARKS_MANAGE_BOOKMARKS:
@@ -306,7 +186,7 @@ LRESULT Explorerplusplus::HandleMenuOrToolbarButtonOrAccelerator(UINT id, UINT n
 	case IDA_SELECT_LAST_TAB:
 	case IDA_RESTORE_LAST_TAB:
 	case IDM_CYCLE_VIEW:
-		m_commandController.ExecuteCommand(id);
+		m_commandController.ExecuteCommand(id, DetermineOpenDisposition(false));
 		break;
 	}
 
@@ -321,7 +201,7 @@ LRESULT Explorerplusplus::HandleControlNotification(HWND hwnd, UINT notification
 	{
 	case CBN_DROPDOWN:
 		AddPathsToComboBoxEx(m_addressBar->GetView()->GetHWND(),
-			m_pActiveShellBrowser->GetDirectoryPath().c_str());
+			GetActiveShellBrowser()->GetDirectoryPath().c_str());
 		break;
 	}
 

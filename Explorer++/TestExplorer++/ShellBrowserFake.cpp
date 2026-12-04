@@ -197,6 +197,10 @@ void ShellBrowserFake::AutoSizeColumns()
 {
 }
 
+void ShellBrowserFake::SaveColumnLayoutAsDefault()
+{
+}
+
 bool ShellBrowserFake::CanCreateNewFolder() const
 {
 	return false;
@@ -224,6 +228,20 @@ void ShellBrowserFake::MergeFiles()
 {
 }
 
+bool ShellBrowserFake::CanDestroyFiles() const
+{
+	return false;
+}
+
+void ShellBrowserFake::DestroyFiles()
+{
+}
+
+bool ShellBrowserFake::CanShowLinkTarget() const
+{
+	return false;
+}
+
 void ShellBrowserFake::ShowLinkTarget()
 {
 }
@@ -233,6 +251,10 @@ void ShellBrowserFake::SelectAllItems()
 }
 
 void ShellBrowserFake::InvertSelection()
+{
+}
+
+void ShellBrowserFake::SelectAllOfSameType()
 {
 }
 
@@ -304,6 +326,15 @@ bool ShellBrowserFake::CanSaveDirectoryListing() const
 }
 
 void ShellBrowserFake::SaveDirectoryListing()
+{
+}
+
+bool ShellBrowserFake::CanCopyColumnTextToClipboard() const
+{
+	return false;
+}
+
+void ShellBrowserFake::CopyColumnTextToClipboard()
 {
 }
 

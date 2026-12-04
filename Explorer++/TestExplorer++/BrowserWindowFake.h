@@ -10,20 +10,26 @@
 #include "TabBar.h"
 #include "TabBarView.h"
 #include "../Helper/Pidl.h"
+#include <functional>
 
 class AppServices;
+class BrowserList;
 struct Config;
 struct WindowStorageData;
 
 class BrowserWindowFake : public BrowserWindow
 {
 public:
-	BrowserWindowFake(const WindowStorageData &storageData, AppServices *appServices);
+	using ClosedCallback = std::function<void(BrowserWindowFake *browser)>;
+
+	BrowserWindowFake(const WindowStorageData &storageData, AppServices *appServices,
+		ClosedCallback closedCallback);
 
 	// BrowserWindow
 	BrowserView *GetView() override;
 	const BrowserView *GetView() const override;
 	BrowserCommandController *GetCommandController() override;
+	void OnActivated() override;
 	BrowserPane *GetActivePane() const override;
 	TabBar *GetActiveTabBar() override;
 	const TabBar *GetActiveTabBar() const override;
@@ -38,12 +44,8 @@ public:
 	ShellBrowser *GetActiveShellBrowser() override;
 	const ShellBrowser *GetActiveShellBrowser() const override;
 	WindowStorageData GetStorageData() const override;
-	bool IsActive() const override;
-	void Activate() override;
 	void TryClose() override;
 	void Close() override;
-
-	void NotifyBrowserClosing();
 
 	using BrowserWindow::SetLifecycleState;
 
@@ -60,8 +62,10 @@ public:
 	Tab *AddTab(const PidlAbsolute &pidl, const TabSettings &tabSettings = {});
 
 private:
+	ClosedCallback m_closedCallback;
 	BrowserWindowFakeView m_view;
 	const Config *const m_config;
+	BrowserList *const m_browserList;
 
 	ShellBrowserFactoryFake m_shellBrowserFactory;
 

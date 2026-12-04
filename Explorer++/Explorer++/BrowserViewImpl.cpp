@@ -12,6 +12,7 @@
 #include "Bookmarks/UI/Views/BookmarksToolbarView.h"
 #include "BrowserPaneView.h"
 #include "Config.h"
+#include "DisplayWindowView.h"
 #include "DrivesToolbarView.h"
 #include "FoldersPaneView.h"
 #include "MainRebarView.h"
@@ -44,24 +45,24 @@ BrowserViewImpl::BrowserViewImpl(BrowserWindow *browser, const RECT &bounds,
 		std::bind_front(&BrowserViewImpl::OnBrowserLifecycleStateChanged, this)));
 
 	m_connections.push_back(appServices->GetTabEvents()->AddSelectedObserver(
-		std::bind_front(&BrowserViewImpl::OnTabSelected, this),
+		std::bind(&BrowserViewImpl::UpdateWindowText, this),
 		TabEventScope::ForBrowser(*m_browser)));
 
 	m_connections.push_back(
 		appServices->GetShellBrowserEvents()->AddDirectoryPropertiesChangedObserver(
-			std::bind_front(&BrowserViewImpl::OnDirectoryPropertiesChanged, this),
+			std::bind(&BrowserViewImpl::UpdateWindowText, this),
 			NavigationEventScope::ForActiveShellBrowser(*m_browser)));
 
 	m_connections.push_back(appServices->GetNavigationEvents()->AddCommittedObserver(
-		std::bind_front(&BrowserViewImpl::OnNavigationCommitted, this),
+		std::bind(&BrowserViewImpl::UpdateWindowText, this),
 		NavigationEventScope::ForActiveShellBrowser(*m_browser)));
 
 	m_connections.push_back(m_config->showFullTitlePath.addObserver(
-		std::bind_front(&BrowserViewImpl::OnShowFullTitlePathUpdated, this)));
+		std::bind(&BrowserViewImpl::UpdateWindowText, this)));
 	m_connections.push_back(m_config->showUserNameInTitleBar.addObserver(
-		std::bind_front(&BrowserViewImpl::OnShowUserNameInTitleBarUpdated, this)));
+		std::bind(&BrowserViewImpl::UpdateWindowText, this)));
 	m_connections.push_back(m_config->showPrivilegeLevelInTitleBar.addObserver(
-		std::bind_front(&BrowserViewImpl::OnShowPrivilegeLevelInTitleBarUpdated, this)));
+		std::bind(&BrowserViewImpl::UpdateWindowText, this)));
 
 	// The window is registered as a drop target only so that the drag image will be consistently
 	// shown when an item is being dragged. For the drag image to be shown, the relevant
@@ -82,6 +83,8 @@ BrowserViewImpl::BrowserViewImpl(BrowserWindow *browser, const RECT &bounds,
 
 	m_browserPaneView = std::make_unique<BrowserPaneView>(this, appServices->GetThemeManager(),
 		m_config, m_resourceLoader);
+
+	m_displayWindowView = std::make_unique<DisplayWindowView>(GetHWND(), m_config);
 
 	m_statusBarView = std::make_unique<StatusBarView>(this, m_config);
 }
@@ -197,6 +200,11 @@ BrowserPaneView *BrowserViewImpl::GetBrowserPaneView() const
 	return m_browserPaneView.get();
 }
 
+DisplayWindowView *BrowserViewImpl::GetDisplayWindowView() const
+{
+	return m_displayWindowView.get();
+}
+
 StatusBarView *BrowserViewImpl::GetStatusBarView() const
 {
 	return m_statusBarView.get();
@@ -206,6 +214,13 @@ LRESULT BrowserViewImpl::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
 {
 	switch (msg)
 	{
+	case WM_ACTIVATE:
+		if (OnActivate(LOWORD(wParam), HIWORD(wParam)))
+		{
+			return 0;
+		}
+		break;
+
 	case WM_APPCOMMAND:
 		if (auto command = MaybeGetCommandForAppCommand(GET_APPCOMMAND_LPARAM(lParam)))
 		{
@@ -246,6 +261,29 @@ LRESULT BrowserViewImpl::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
 	}
 
 	return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+bool BrowserViewImpl::OnActivate(int activationState, bool minimized)
+{
+	if (activationState != WA_INACTIVE && !minimized)
+	{
+		m_browser->OnActivated();
+	}
+
+	if (activationState == WA_INACTIVE)
+	{
+		m_lastFocusedWindow = GetFocus();
+	}
+	else
+	{
+		if (!minimized && m_lastFocusedWindow)
+		{
+			SetFocus(m_lastFocusedWindow);
+			return true;
+		}
+	}
+
+	return false;
 }
 
 std::optional<UINT> BrowserViewImpl::MaybeGetCommandForAppCommand(UINT appCommand)
@@ -311,48 +349,6 @@ void BrowserViewImpl::OnBrowserLifecycleStateChanged(BrowserWindow::LifecycleSta
 
 		UpdateWindowText();
 	}
-}
-
-void BrowserViewImpl::OnNavigationCommitted(const NavigationRequest *request)
-{
-	UNREFERENCED_PARAMETER(request);
-
-	UpdateWindowText();
-}
-
-void BrowserViewImpl::OnDirectoryPropertiesChanged(const ShellBrowser *shellBrowser)
-{
-	UNREFERENCED_PARAMETER(shellBrowser);
-
-	UpdateWindowText();
-}
-
-void BrowserViewImpl::OnTabSelected(const Tab &tab)
-{
-	UNREFERENCED_PARAMETER(tab);
-
-	UpdateWindowText();
-}
-
-void BrowserViewImpl::OnShowFullTitlePathUpdated(BOOL newValue)
-{
-	UNREFERENCED_PARAMETER(newValue);
-
-	UpdateWindowText();
-}
-
-void BrowserViewImpl::OnShowUserNameInTitleBarUpdated(BOOL newValue)
-{
-	UNREFERENCED_PARAMETER(newValue);
-
-	UpdateWindowText();
-}
-
-void BrowserViewImpl::OnShowPrivilegeLevelInTitleBarUpdated(BOOL newValue)
-{
-	UNREFERENCED_PARAMETER(newValue);
-
-	UpdateWindowText();
 }
 
 void BrowserViewImpl::UpdateWindowText()
@@ -428,6 +424,22 @@ void BrowserViewImpl::UpdateWindowText()
 	}
 
 	SetWindowText(GetHWND(), title.c_str());
+}
+
+void BrowserViewImpl::Show(WindowShowState showState)
+{
+	ShowWindow(GetHWND(), ShowStateToNativeShowState(showState));
+	UpdateWindow(GetHWND());
+}
+
+bool BrowserViewImpl::IsActive() const
+{
+	return GetActiveWindow() == GetHWND();
+}
+
+void BrowserViewImpl::Activate()
+{
+	BringWindowToForeground(GetHWND());
 }
 
 void BrowserViewImpl::RedrawMenuBar()

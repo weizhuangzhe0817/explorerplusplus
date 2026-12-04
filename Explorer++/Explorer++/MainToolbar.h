@@ -31,8 +31,6 @@ public:
 	MainToolbar(MainToolbarView *view, const std::optional<MainToolbarLayout> &initialLayout,
 		BrowserWindow *browser, AppServices *appServices, ShellIconLoader *shellIconLoader);
 
-	void UpdateToolbarButtonStates();
-
 	MainToolbarLayout GetLayoutForStorage() const;
 
 	ToolbarButton *GetButtonForIdForTesting(MainToolbarButtonId buttonId) const;
@@ -46,11 +44,9 @@ private:
 	std::vector<ToolbarItem> ToToolbarItems(const std::vector<MainToolbarButtonId> &buttonIds);
 	std::vector<MainToolbarButtonId> GetDefaultButtons() const;
 
-	void OnTabSelected(const Tab &tab);
-	void OnNavigationCommitted(const NavigationRequest *request);
-	void OnBrowserCommandTargetChanged();
 	void OnBrowserLifecycleStateChanged(BrowserWindow::LifecycleState updatedState);
 	void OnUseLargeToolbarIconsUpdated(BOOL newValue);
+	void UpdateToolbarButtonStates();
 	void OnClipboardUpdate();
 	void UpdateButtonEnabledState(MainToolbarButtonId buttonId);
 

@@ -91,6 +91,9 @@ bool BrowserCommandController::IsCommandEnabled(int command) const
 	case IDM_FILE_OPENCOMMANDPROMPTADMINISTRATOR:
 		return CanStartCommandPrompt();
 
+	case IDM_FILE_COPYCOLUMNTEXT:
+		return GetActiveShellBrowser()->CanCopyColumnTextToClipboard();
+
 	case IDM_EDIT_UNDO:
 		return m_appServices->GetFileActionHandler()->CanUndo();
 
@@ -99,6 +102,9 @@ bool BrowserCommandController::IsCommandEnabled(int command) const
 
 	case IDM_EDIT_WILDCARDDESELECT:
 		return GetActiveShellBrowser()->CanStartWildcardSelection(SelectionType::Deselect);
+
+	case IDM_EDIT_RESOLVELINK:
+		return GetActiveShellBrowser()->CanShowLinkTarget();
 
 	case IDM_VIEW_DECREASE_TEXT_SIZE:
 		return CanChangeMainFontSize(FontSizeType::Decrease);
@@ -120,6 +126,9 @@ bool BrowserCommandController::IsCommandEnabled(int command) const
 
 	case IDM_ACTIONS_MERGEFILES:
 		return GetActiveShellBrowser()->CanMergeFiles();
+
+	case IDM_ACTIONS_DESTROYFILES:
+		return GetActiveShellBrowser()->CanDestroyFiles();
 
 	case IDM_GO_BACK:
 		return GetActiveShellBrowser()->GetNavigationController()->CanGoBack();
@@ -224,6 +233,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		CopyFolderPath();
 		break;
 
+	case IDM_FILE_COPYCOLUMNTEXT:
+		GetActiveShellBrowser()->CopyColumnTextToClipboard();
+		break;
+
 	case IDM_FILE_EXIT:
 		m_appServices->GetAppController()->TryExit();
 		break;
@@ -238,6 +251,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 
 	case IDM_EDIT_INVERTSELECTION:
 		GetActiveShellBrowser()->InvertSelection();
+		break;
+
+	case IDM_EDIT_SELECTALLOFSAMETYPE:
+		GetActiveShellBrowser()->SelectAllOfSameType();
 		break;
 
 	case IDM_EDIT_SELECTNONE:
@@ -301,6 +318,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 		GetActiveShellBrowser()->AutoSizeColumns();
 		break;
 
+	case IDM_VIEW_SAVECOLUMNLAYOUTASDEFAULT:
+		GetActiveShellBrowser()->SaveColumnLayoutAsDefault();
+		break;
+
 	case IDM_VIEW_CHANGEDISPLAYCOLOURS:
 		OnChangeDisplayColors();
 		break;
@@ -323,6 +344,10 @@ void BrowserCommandController::ExecuteCommand(int command, OpenFolderDisposition
 
 	case IDM_ACTIONS_MERGEFILES:
 		GetActiveShellBrowser()->MergeFiles();
+		break;
+
+	case IDM_ACTIONS_DESTROYFILES:
+		GetActiveShellBrowser()->DestroyFiles();
 		break;
 
 	case IDM_GO_BACK:
@@ -635,8 +660,8 @@ void BrowserCommandController::OnResetMainFontSize()
 
 void BrowserCommandController::OnChangeDisplayColors()
 {
-	auto *displayColoursDialog =
-		DisplayColoursDialog::Create(m_browser->GetView()->GetHWND(), m_browser, m_appServices);
+	auto *displayColoursDialog = DisplayColoursDialog::Create(m_appServices->GetResourceLoader(),
+		m_browser->GetView()->GetHWND(), m_config);
 	displayColoursDialog->ShowModalDialog();
 }
 

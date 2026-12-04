@@ -9,15 +9,13 @@
 #include "BrowserList.h"
 #include "BrowserPaneView.h"
 #include "Config.h"
-#include "DestroyFilesDialog.h"
+#include "DisplayWindowView.h"
 #include "FeatureList.h"
 #include "FoldersPaneView.h"
 #include "MainRebarView.h"
 #include "MainResource.h"
-#include "PlatformContext.h"
 #include "Runtime.h"
 #include "SelectColumnsDialog.h"
-#include "ShellBrowser/ColumnHelper.h"
 #include "ShellBrowser/NavigateParams.h"
 #include "ShellBrowser/ShellBrowserImpl.h"
 #include "ShellBrowser/ShellNavigationController.h"
@@ -26,11 +24,7 @@
 #include "TabBar.h"
 #include "TabBarBacking.h"
 #include "TabBarBackingView.h"
-#include "../Helper/BulkClipboardWriter.h"
 #include "../Helper/DpiCompatibility.h"
-#include "../Helper/Helper.h"
-#include "../Helper/ListViewHelper.h"
-#include "../Helper/PidlHelper.h"
 #include "../Helper/ShellHelper.h"
 #include "../Helper/WindowHelper.h"
 #include <boost/range/adaptor/map.hpp>
@@ -300,9 +294,11 @@ void Explorerplusplus::UpdateLayout()
 		dpiCompatibility.ScaleValue(m_view.GetFoldersPaneView()->GetHWND(), TREEVIEW_MINIMUM_WIDTH),
 		static_cast<int>(TREEVIEW_MAXIMUM_WIDTH_PERCENTAGE * mainWindowWidth));
 	m_displayWindowWidth = std::max(m_displayWindowWidth,
-		dpiCompatibility.ScaleValue(m_displayWindow->GetHWND(), DISPLAY_WINDOW_MINIMUM_WIDTH));
+		dpiCompatibility.ScaleValue(m_view.GetDisplayWindowView()->GetHWND(),
+			DISPLAY_WINDOW_MINIMUM_WIDTH));
 	m_displayWindowHeight = std::max(m_displayWindowHeight,
-		dpiCompatibility.ScaleValue(m_displayWindow->GetHWND(), DISPLAY_WINDOW_MINIMUM_HEIGHT));
+		dpiCompatibility.ScaleValue(m_view.GetDisplayWindowView()->GetHWND(),
+			DISPLAY_WINDOW_MINIMUM_HEIGHT));
 
 	auto *mainRebarView = m_view.GetMainRebarView();
 	auto rebarHeight = mainRebarView->GetHeight();
@@ -423,14 +419,15 @@ void Explorerplusplus::UpdateLayout()
 
 	if (m_config->displayWindowVertical.get())
 	{
-		SetWindowPos(m_displayWindow->GetHWND(), nullptr, mainWindowWidth - indentRight,
-			indentRebar, m_displayWindowWidth, mainWindowHeight - indentRebar - indentBottom,
-			displayWindowShowFlags);
+		SetWindowPos(m_view.GetDisplayWindowView()->GetHWND(), nullptr,
+			mainWindowWidth - indentRight, indentRebar, m_displayWindowWidth,
+			mainWindowHeight - indentRebar - indentBottom, displayWindowShowFlags);
 	}
 	else
 	{
-		SetWindowPos(m_displayWindow->GetHWND(), nullptr, 0, mainWindowHeight - indentBottom,
-			mainWindowWidth, m_displayWindowHeight, displayWindowShowFlags);
+		SetWindowPos(m_view.GetDisplayWindowView()->GetHWND(), nullptr, 0,
+			mainWindowHeight - indentBottom, mainWindowWidth, m_displayWindowHeight,
+			displayWindowShowFlags);
 	}
 
 	/* <---- ALL listview windows ----> */
@@ -471,61 +468,9 @@ void Explorerplusplus::UpdateLayout()
 	CHECK(res);
 }
 
-void Explorerplusplus::CopyColumnInfoToClipboard()
-{
-	const auto &currentColumns = m_pActiveShellBrowser->GetCurrentColumnSet();
-
-	std::wstring strColumnInfo;
-	int nActiveColumns = 0;
-
-	for (const auto &column : currentColumns)
-	{
-		if (column.checked)
-		{
-			strColumnInfo += GetColumnName(m_resourceLoader, column.type) + L"\t";
-
-			nActiveColumns++;
-		}
-	}
-
-	/* Remove the trailing tab. */
-	strColumnInfo = strColumnInfo.substr(0, strColumnInfo.size() - 1);
-
-	strColumnInfo += _T("\r\n");
-
-	int iItem = -1;
-
-	while ((iItem = ListView_GetNextItem(m_hActiveListView, iItem, LVNI_SELECTED)) != -1)
-	{
-		for (int i = 0; i < nActiveColumns; i++)
-		{
-			TCHAR szText[64];
-			ListView_GetItemText(m_hActiveListView, iItem, i, szText, std::size(szText));
-
-			strColumnInfo += std::wstring(szText) + _T("\t");
-		}
-
-		strColumnInfo = strColumnInfo.substr(0, strColumnInfo.size() - 1);
-
-		strColumnInfo += _T("\r\n");
-	}
-
-	/* Remove the trailing newline. */
-	strColumnInfo = strColumnInfo.substr(0, strColumnInfo.size() - 2);
-
-	BulkClipboardWriter clipboardWriter(m_platformContext->GetClipboardStore());
-	clipboardWriter.WriteText(strColumnInfo);
-}
-
-void Explorerplusplus::OnDirectoryContentsChanged(const ShellBrowser *shellBrowser)
-{
-	const auto *tab = shellBrowser->GetTab();
-	UpdateDisplayWindow(*tab);
-}
-
 void Explorerplusplus::OnCloneWindow()
 {
-	std::wstring currentDirectory = m_pActiveShellBrowser->GetDirectoryPath();
+	std::wstring currentDirectory = GetActiveShellBrowser()->GetDirectoryPath();
 
 	TCHAR szQuotedCurrentDirectory[MAX_PATH];
 	StringCchPrintf(szQuotedCurrentDirectory, std::size(szQuotedCurrentDirectory), _T("\"%s\""),
@@ -536,7 +481,7 @@ void Explorerplusplus::OnCloneWindow()
 
 ShellBrowserImpl *Explorerplusplus::GetActiveShellBrowserImpl() const
 {
-	return m_pActiveShellBrowser;
+	return GetActivePane()->GetTabBar()->GetSelectedTab().GetShellBrowserImpl();
 }
 
 void Explorerplusplus::FocusActiveTab()
@@ -545,88 +490,9 @@ void Explorerplusplus::FocusActiveTab()
 	SetFocus(selectedTab.GetShellBrowserImpl()->GetListView());
 }
 
-bool Explorerplusplus::OnActivate(int activationState, bool minimized)
-{
-	// This may be called while the window is being constructed, before it has been added to the
-	// browser list. In that case, the window won't be visible and there's no need to try and set it
-	// as the active browser.
-	if (IsWindowVisible(m_hwnd) && activationState != WA_INACTIVE && !minimized)
-	{
-		m_browserList->SetLastActive(this);
-	}
-
-	if (activationState == WA_INACTIVE)
-	{
-		m_lastActiveWindow = GetFocus();
-	}
-	else
-	{
-		if (!minimized && m_lastActiveWindow)
-		{
-			SetFocus(m_lastActiveWindow);
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void Explorerplusplus::OnDestroyFiles()
-{
-	std::list<std::wstring> fullFilenameList;
-	int iItem = -1;
-
-	while ((iItem = ListView_GetNextItem(m_hActiveListView, iItem, LVNI_SELECTED)) != -1)
-	{
-		std::wstring fullFilename = m_pActiveShellBrowser->GetItemFullName(iItem);
-		fullFilenameList.push_back(fullFilename);
-	}
-
-	auto *destroyFilesDialog = DestroyFilesDialog::Create(m_resourceLoader, m_hwnd,
-		fullFilenameList, m_config->globalFolderSettings.showFriendlyDates);
-	destroyFilesDialog->ShowModalDialog();
-}
-
 void Explorerplusplus::OnSelectColumns()
 {
 	auto *selectColumnsDialog = SelectColumnsDialog::Create(m_resourceLoader, m_hwnd,
 		GetActivePane()->GetTabBar()->GetSelectedTab().GetShellBrowserImpl());
 	selectColumnsDialog->ShowModalDialog();
-}
-
-int Explorerplusplus::HighlightSimilarFiles(HWND ListView) const
-{
-	BOOL bSimilarTypes;
-	int iSelected;
-	int nItems;
-	int nSimilar = 0;
-	int i = 0;
-
-	iSelected = ListView_GetNextItem(ListView, -1, LVNI_SELECTED);
-
-	if (iSelected == -1)
-		return -1;
-
-	std::wstring testFile = m_pActiveShellBrowser->GetItemFullName(iSelected);
-
-	nItems = ListView_GetItemCount(ListView);
-
-	for (i = 0; i < nItems; i++)
-	{
-		std::wstring fullFileName = m_pActiveShellBrowser->GetItemFullName(i);
-
-		bSimilarTypes = CompareFileTypes(fullFileName.c_str(), testFile.c_str());
-
-		if (bSimilarTypes)
-		{
-			ListViewHelper::SelectItem(ListView, i, true);
-			nSimilar++;
-		}
-		else
-		{
-			ListViewHelper::SelectItem(ListView, i, false);
-		}
-	}
-
-	return nSimilar;
 }

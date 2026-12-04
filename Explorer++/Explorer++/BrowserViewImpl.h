@@ -7,6 +7,7 @@
 #include "BrowserView.h"
 #include "BrowserWindow.h"
 #include "Tab.h"
+#include "WindowStorage.h"
 #include "../Helper/DropTargetDelegate.h"
 #include "../Helper/WindowSubclass.h"
 #include <boost/signals2.hpp>
@@ -19,6 +20,7 @@ class AppServices;
 class BookmarksToolbarView;
 class BrowserPaneView;
 struct Config;
+class DisplayWindowView;
 class DrivesToolbarView;
 class FoldersPaneView;
 class MainRebarView;
@@ -55,11 +57,15 @@ public:
 
 	FoldersPaneView *GetFoldersPaneView() const;
 	BrowserPaneView *GetBrowserPaneView() const;
+	DisplayWindowView *GetDisplayWindowView() const;
 	StatusBarView *GetStatusBarView() const;
 
+	void Show(WindowShowState showState);
 	void RedrawMenuBar();
 
 	// BrowserView
+	bool IsActive() const override;
+	void Activate() override;
 	MainToolbarView *GetMainToolbarView() const override;
 	AddressBarView *GetAddressBarView() const override;
 	void FocusNextWindow(FocusChangeDirection direction) override;
@@ -73,17 +79,11 @@ private:
 	void CreateMainRebarAndChildren();
 
 	LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+	bool OnActivate(int activationState, bool minimized);
 	std::optional<UINT> MaybeGetCommandForAppCommand(UINT appCommand);
 	void OnDpiChanged(const RECT *updatedWindowRect);
 
 	void OnBrowserLifecycleStateChanged(BrowserWindow::LifecycleState updatedState);
-	void OnNavigationCommitted(const NavigationRequest *request);
-	void OnDirectoryPropertiesChanged(const ShellBrowser *shellBrowser);
-	void OnTabSelected(const Tab &tab);
-
-	void OnShowFullTitlePathUpdated(BOOL newValue);
-	void OnShowUserNameInTitleBarUpdated(BOOL newValue);
-	void OnShowPrivilegeLevelInTitleBarUpdated(BOOL newValue);
 
 	void UpdateWindowText();
 
@@ -99,6 +99,7 @@ private:
 	const Config *const m_config;
 	WindowThemeManager *const m_windowThemeManager;
 	const ResourceLoader *const m_resourceLoader;
+	HWND m_lastFocusedWindow = nullptr;
 	std::vector<boost::signals2::scoped_connection> m_connections;
 
 	std::unique_ptr<ThemeWindowTracker> m_themeWindowTracker;
@@ -115,5 +116,6 @@ private:
 
 	std::unique_ptr<FoldersPaneView> m_foldersPaneView;
 	std::unique_ptr<BrowserPaneView> m_browserPaneView;
+	std::unique_ptr<DisplayWindowView> m_displayWindowView;
 	std::unique_ptr<StatusBarView> m_statusBarView;
 };

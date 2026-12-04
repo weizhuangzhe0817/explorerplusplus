@@ -5,6 +5,7 @@
 #include "pch.h"
 #include "BrowserWindowFake.h"
 #include "AppServices.h"
+#include "BrowserList.h"
 #include "Config.h"
 #include "PidlTestHelper.h"
 #include "RebarBandStorageData.h"
@@ -16,10 +17,12 @@
 #include "TabStorage.h"
 #include "WindowStorage.h"
 
-BrowserWindowFake::BrowserWindowFake(const WindowStorageData &storageData,
-	AppServices *appServices) :
+BrowserWindowFake::BrowserWindowFake(const WindowStorageData &storageData, AppServices *appServices,
+	ClosedCallback closedCallback) :
+	m_closedCallback(std::move(closedCallback)),
 	m_view(storageData.bounds),
 	m_config(appServices->GetConfig()),
+	m_browserList(appServices->GetBrowserList()),
 	m_shellBrowserFactory(this, appServices->GetNavigationEvents()),
 	m_tabBarView(&m_view, appServices->GetThemeManager(), appServices->GetConfig(),
 		appServices->GetResourceLoader()),
@@ -43,6 +46,8 @@ BrowserWindowFake::BrowserWindowFake(const WindowStorageData &storageData,
 	{
 		tabBar->SelectTabAtIndex(storageData.selectedTab);
 	}
+
+	m_browserList->AddBrowser(this);
 }
 
 BrowserView *BrowserWindowFake::GetView()
@@ -58,6 +63,10 @@ const BrowserView *BrowserWindowFake::GetView() const
 BrowserCommandController *BrowserWindowFake::GetCommandController()
 {
 	return nullptr;
+}
+
+void BrowserWindowFake::OnActivated()
+{
 }
 
 BrowserPane *BrowserWindowFake::GetActivePane() const
@@ -206,26 +215,15 @@ WindowStorageData BrowserWindowFake::GetStorageData() const
 		.selectedTab = tabBar->GetSelectedTabIndex() };
 }
 
-bool BrowserWindowFake::IsActive() const
-{
-	return false;
-}
-
-void BrowserWindowFake::Activate()
-{
-}
-
 void BrowserWindowFake::TryClose()
 {
 }
 
 void BrowserWindowFake::Close()
 {
-}
-
-void BrowserWindowFake::NotifyBrowserClosing()
-{
 	GetActiveTabBar()->CloseAllTabs();
+	m_browserList->RemoveBrowser(this);
+	m_closedCallback(this);
 }
 
 void BrowserWindowFake::NotifyTopLevelMenuShown()

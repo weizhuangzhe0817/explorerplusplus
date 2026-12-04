@@ -17,8 +17,10 @@ TreeView::TreeView(HWND hwnd, const KeyboardState *keyboardState,
 	LabelEditHandlerFactory labelEditHandlerFactory) :
 	ViewBase(hwnd),
 	m_keyboardState(keyboardState),
-	m_labelEditHandlerFactory(labelEditHandlerFactory)
+	m_labelEditHandlerFactory(std::move(labelEditHandlerFactory))
 {
+	AddExtendedStyles(TVS_EX_DOUBLEBUFFER);
+
 	AddSubclass(
 		std::make_unique<WindowSubclass>(GetHWND(), std::bind_front(&TreeView::WndProc, this)));
 	AddSubclass(std::make_unique<WindowSubclass>(GetParent(GetHWND()),
@@ -132,17 +134,12 @@ void TreeView::RefreshNode(TreeViewNode *node)
 {
 	TVITEMEX tvItem = {};
 	tvItem.hItem = GetHandleForNode(node);
-	tvItem.mask = TVIF_TEXT | TVIF_STATE;
+	tvItem.mask = TVIF_TEXT | TVIF_STATE | TVIF_IMAGE | TVIF_SELECTEDIMAGE;
 	tvItem.pszText = LPSTR_TEXTCALLBACK;
 	tvItem.stateMask = TVIS_CUT;
 	tvItem.state = node->IsGhosted() ? TVIS_CUT : 0;
-
-	if (m_imageList)
-	{
-		WI_SetAllFlags(tvItem.mask, TVIF_IMAGE | TVIF_SELECTEDIMAGE);
-		tvItem.iImage = I_IMAGECALLBACK;
-		tvItem.iSelectedImage = I_IMAGECALLBACK;
-	}
+	tvItem.iImage = I_IMAGECALLBACK;
+	tvItem.iSelectedImage = I_IMAGECALLBACK;
 
 	if (node->GetChildren().empty())
 	{
@@ -220,6 +217,14 @@ LRESULT TreeView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	switch (msg)
 	{
+	case WM_SETFOCUS:
+		m_delegate->OnFocusChanged(true);
+		break;
+
+	case WM_KILLFOCUS:
+		m_delegate->OnFocusChanged(false);
+		break;
+
 	case WM_CAPTURECHANGED:
 		OnCaptureChanged(reinterpret_cast<HWND>(lParam));
 		break;
@@ -554,14 +559,21 @@ void TreeView::OnBeginRightButtonDrag(const NMTREEVIEW *notifyInfo)
 	m_delegate->OnBeginRightButtonDrag(GetNodeForHandle(notifyInfo->itemNew.hItem));
 }
 
-void TreeView::SetImageList(wil::unique_himagelist imageList)
+void TreeView::SetupSmallShellImageList()
+{
+	HIMAGELIST smallShellImageList;
+	auto res = Shell_GetImageLists(nullptr, &smallShellImageList);
+	CHECK(res);
+
+	SetImageList(smallShellImageList);
+}
+
+void TreeView::SetImageList(HIMAGELIST imageList)
 {
 	// Changing the image list after it's been set isn't supported, so it's expected that the image
 	// list will only be set once.
-	auto previousImageList = TreeView_SetImageList(GetHWND(), imageList.get(), TVSIL_NORMAL);
+	auto previousImageList = TreeView_SetImageList(GetHWND(), imageList, TVSIL_NORMAL);
 	CHECK(!previousImageList);
-
-	m_imageList = std::move(imageList);
 }
 
 TreeViewNode *TreeView::GetSelectedNode()

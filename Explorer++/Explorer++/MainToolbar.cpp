@@ -17,6 +17,7 @@
 #include "ResourceLoader.h"
 #include "ShellBrowser/NavigationEvents.h"
 #include "ShellBrowser/ShellBrowser.h"
+#include "ShellBrowser/ShellBrowserEvents.h"
 #include "ShellBrowser/ShellNavigationController.h"
 #include "TabEvents.h"
 #include "TabHistoryMenu.h"
@@ -434,14 +435,19 @@ void MainToolbar::Initialize(const std::optional<MainToolbarLayout> &initialLayo
 		std::bind_front(&MainToolbar::OnBrowserLifecycleStateChanged, this)));
 
 	m_connections.push_back(m_appServices->GetTabEvents()->AddSelectedObserver(
-		std::bind_front(&MainToolbar::OnTabSelected, this), TabEventScope::ForBrowser(*m_browser)));
+		std::bind(&MainToolbar::UpdateToolbarButtonStates, this),
+		TabEventScope::ForBrowser(*m_browser)));
 
 	m_connections.push_back(m_appServices->GetNavigationEvents()->AddCommittedObserver(
-		std::bind_front(&MainToolbar::OnNavigationCommitted, this),
+		std::bind(&MainToolbar::UpdateToolbarButtonStates, this),
 		NavigationEventScope::ForActiveShellBrowser(*m_browser)));
 
+	m_connections.push_back(m_appServices->GetShellBrowserEvents()->AddSelectionChangedObserver(
+		std::bind(&MainToolbar::UpdateToolbarButtonStates, this),
+		ShellBrowserEventScope::ForActiveShellBrowser(*m_browser)));
+
 	m_connections.push_back(m_browser->GetCommandTargetManager()->targetChangedSignal.AddObserver(
-		std::bind_front(&MainToolbar::OnBrowserCommandTargetChanged, this)));
+		std::bind(&MainToolbar::UpdateToolbarButtonStates, this)));
 	m_connections.push_back(m_config->useLargeToolbarIcons.addObserver(
 		std::bind_front(&MainToolbar::OnUseLargeToolbarIconsUpdated, this)));
 
@@ -590,25 +596,6 @@ std::vector<ToolbarItem> MainToolbar::ToToolbarItems(
 std::vector<MainToolbarButtonId> MainToolbar::GetDefaultButtons() const
 {
 	return { std::begin(DEFAULT_TOOLBAR_BUTTONS), std::end(DEFAULT_TOOLBAR_BUTTONS) };
-}
-
-void MainToolbar::OnTabSelected(const Tab &tab)
-{
-	UNREFERENCED_PARAMETER(tab);
-
-	UpdateToolbarButtonStates();
-}
-
-void MainToolbar::OnNavigationCommitted(const NavigationRequest *request)
-{
-	UNREFERENCED_PARAMETER(request);
-
-	UpdateToolbarButtonStates();
-}
-
-void MainToolbar::OnBrowserCommandTargetChanged()
-{
-	UpdateToolbarButtonStates();
 }
 
 void MainToolbar::OnBrowserLifecycleStateChanged(BrowserWindow::LifecycleState updatedState)

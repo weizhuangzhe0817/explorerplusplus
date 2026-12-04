@@ -103,15 +103,20 @@ public:
 	void SetAutoArrangeEnabled(bool enabled) override;
 	bool CanAutoSizeColumns() const override;
 	void AutoSizeColumns() override;
+	void SaveColumnLayoutAsDefault() override;
 	bool CanCreateNewFolder() const override;
 	void CreateNewFolder() override;
 	bool CanSplitFile() const override;
 	void SplitFile() override;
 	bool CanMergeFiles() const override;
 	void MergeFiles() override;
+	bool CanDestroyFiles() const override;
+	void DestroyFiles() override;
+	bool CanShowLinkTarget() const override;
 	void ShowLinkTarget() override;
 	void SelectAllItems() override;
 	void InvertSelection() override;
+	void SelectAllOfSameType() override;
 	bool CanStartWildcardSelection(SelectionType selectionType) const override;
 	void StartWildcardSelection(SelectionType selectionType) override;
 	void SelectItemsMatchingPattern(const std::wstring &pattern,
@@ -127,6 +132,8 @@ public:
 	void EditFilterSettings() override;
 	bool CanSaveDirectoryListing() const override;
 	void SaveDirectoryListing() override;
+	bool CanCopyColumnTextToClipboard() const override;
+	void CopyColumnTextToClipboard() override;
 	boost::signals2::connection AddDestroyedObserver(
 		const DestroyedSignal::slot_type &observer) override;
 
@@ -153,7 +160,7 @@ public:
 
 	void SelectItems(const std::vector<PidlAbsolute> &pidls);
 	uint64_t GetTotalDirectorySize();
-	uint64_t GetSelectionSize();
+	uint64_t GetSelectionSize() const;
 	bool InVirtualFolder() const;
 	HRESULT CopyItemsToClipboard(const std::vector<PidlAbsolute> &items, ClipboardAction action);
 	void StartRenamingItems(const std::vector<PidlAbsolute> &items);
@@ -329,6 +336,11 @@ private:
 		uint64_t totalDirSize = 0;
 		uint64_t fileSelectionSize = 0;
 
+		// This will be used to batch selection change notifications. That is, rather than
+		// broadcasting a notification every time the selection changes, a single notification will
+		// be broadcast after a specified timeout.
+		concurrencpp::timer selectionChangedTimer;
+
 		mutable std::unordered_map<int, ULONGLONG> cachedFolderSizes;
 
 		// Thumbnails
@@ -348,6 +360,17 @@ private:
 		NoFolderShown,
 		WillCommit,
 		Committed
+	};
+
+	enum class FolderColumnSet
+	{
+		ControlPanel,
+		MyComputer,
+		RecycleBin,
+		Printers,
+		NetworkConnections,
+		NetworkPlaces,
+		FilesystemFolder
 	};
 
 	static const UINT WM_APP_COLUMN_RESULT_READY = WM_APP + 150;
@@ -463,6 +486,8 @@ private:
 	void CopySelectedItemsToFolder(TransferAction action);
 	std::optional<std::wstring> GetFilePathForSplit() const;
 	std::optional<std::vector<std::wstring>> GetFilePathsForMerge() const;
+	std::optional<std::vector<std::wstring>> GetFilePathsForDestroy() const;
+	std::optional<int> MaybeGetShowLinkTargetItem() const;
 
 	// Listview header context menu
 	void OnListViewHeaderRightClick(const POINTS &cursorPos);
@@ -676,7 +701,7 @@ private:
 	bool m_folderVisited = false;
 
 	ShellBrowserEvents *const m_shellBrowserEvents;
-	const Config *const m_config;
+	Config *const m_config;
 	ClipboardStore *const m_clipboardStore;
 	const ResourceLoader *const m_resourceLoader;
 	FolderSettings m_folderSettings;
@@ -693,6 +718,7 @@ private:
 	int m_thumbnailItemHeight;
 
 	/* Column related data. */
+	FolderColumnSet m_activeFolderColumnSet;
 	std::vector<Column_t> *m_pActiveColumns;
 	FolderColumns m_folderColumns;
 	int m_nCurrentColumns;

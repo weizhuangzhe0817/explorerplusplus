@@ -11,6 +11,8 @@
 #include "Bookmarks/UI/BookmarksToolbar.h"
 #include "BrowserList.h"
 #include "Config.h"
+#include "DisplayWindow.h"
+#include "DisplayWindowView.h"
 #include "DrivesToolbar.h"
 #include "EventScope.h"
 #include "FmtWrapper.h"
@@ -36,15 +38,10 @@
 #include "../Helper/WindowSubclass.h"
 #include <fmt/xchar.h>
 
-Explorerplusplus *Explorerplusplus::Create(const WindowStorageData &storageData,
-	AppServices *appServices, HINSTANCE resourceInstance)
-{
-	return new Explorerplusplus(storageData, appServices, resourceInstance);
-}
-
 Explorerplusplus::Explorerplusplus(const WindowStorageData &storageData, AppServices *appServices,
-	HINSTANCE resourceInstance) :
+	HINSTANCE resourceInstance, ClosedCallback closedCallback) :
 	m_appServices(appServices),
+	m_closedCallback(std::move(closedCallback)),
 	m_config(appServices->GetConfig()),
 	m_platformContext(appServices->GetPlatformContext()),
 	m_acceleratorManager(appServices->GetAcceleratorManager()),
@@ -57,14 +54,11 @@ Explorerplusplus::Explorerplusplus(const WindowStorageData &storageData, AppServ
 	m_hwnd(m_view.GetHWND()),
 	m_commandController(this, appServices),
 	m_shellBrowserFactory(this, appServices, resourceInstance),
+	m_applicationExecutor(this),
 	m_taskbarTabManager(this, m_appServices,
-		[]() { return wil::CoCreateInstanceNoThrow<ITaskbarList4>(CLSID_TaskbarList); }),
-	m_applicationExecutor(this)
+		[]() { return wil::CoCreateInstanceNoThrow<ITaskbarList4>(CLSID_TaskbarList); })
 {
 	m_bShowTabBar = true;
-	m_pActiveShellBrowser = nullptr;
-	m_lastActiveWindow = nullptr;
-	m_hActiveListView = nullptr;
 
 	m_treeViewWidth = storageData.treeViewWidth;
 	m_displayWindowWidth = storageData.displayWindowWidth;
@@ -77,15 +71,9 @@ Explorerplusplus::Explorerplusplus(const WindowStorageData &storageData, AppServ
 
 	Initialize(storageData);
 
-	WindowShowState showState = storageData.showState;
-
-	if (showState == WindowShowState::Minimized)
-	{
-		showState = WindowShowState::Normal;
-	}
-
-	ShowWindow(m_hwnd, ShowStateToNativeShowState(showState));
-	UpdateWindow(m_hwnd);
+	auto showState = (storageData.showState == WindowShowState::Minimized) ? WindowShowState::Normal
+																		   : storageData.showState;
+	m_view.Show(showState);
 
 	m_browserList->AddBrowser(this);
 }
@@ -129,7 +117,7 @@ void Explorerplusplus::Initialize(const WindowStorageData &storageData)
 
 	CreateInitialTabs(storageData);
 
-	SetFocus(m_hActiveListView);
+	SetFocus(GetActiveShellBrowserImpl()->GetListView());
 
 	SetLifecycleState(LifecycleState::Main);
 }
@@ -215,15 +203,15 @@ void Explorerplusplus::CreateApplicationToolbar()
 void Explorerplusplus::CreateDisplayWindow()
 {
 	m_displayWindow =
-		DisplayWindow::Create(m_hwnd, DisplayWindow::Mode::Normal, this, m_appServices, m_config);
-	m_displayWindow->SetResizeRequestedCallback(
+		std::make_unique<DisplayWindow>(m_view.GetDisplayWindowView(), this, m_appServices);
+	m_view.GetDisplayWindowView()->SetResizeRequestedCallback(
 		std::bind_front(&Explorerplusplus::OnDisplayWindowResizeRequested, this));
 }
 
-void Explorerplusplus::OnDisplayWindowResizeRequested(DisplayWindow::ResizeDimension dimension,
+void Explorerplusplus::OnDisplayWindowResizeRequested(DisplayWindowView::ResizeDimension dimension,
 	int updatedSize)
 {
-	if (dimension == DisplayWindow::ResizeDimension::Width)
+	if (dimension == DisplayWindowView::ResizeDimension::Width)
 	{
 		m_displayWindowWidth = updatedSize;
 	}
@@ -325,16 +313,6 @@ WindowStorageData Explorerplusplus::GetStorageData() const
 		.displayWindowHeight = m_displayWindowHeight };
 }
 
-bool Explorerplusplus::IsActive() const
-{
-	return GetActiveWindow() == m_hwnd;
-}
-
-void Explorerplusplus::Activate()
-{
-	BringWindowToForeground(m_hwnd);
-}
-
 void Explorerplusplus::TryClose()
 {
 	if (!ConfirmClose())
@@ -399,7 +377,7 @@ void Explorerplusplus::BeginShutdown()
 
 	// Past this point, the remaining tabs will be closed, which can cause other UI updates. There's
 	// no need for that to be shown, however, since the window will be destroyed shortly afterwards.
-	ShowWindow(m_hwnd, SW_HIDE);
+	m_view.Hide();
 }
 
 concurrencpp::null_result Explorerplusplus::ScheduleFinishShutdown(WeakPtr<Explorerplusplus> self,
@@ -420,11 +398,25 @@ void Explorerplusplus::FinishShutdown()
 	SetLifecycleState(LifecycleState::Closing);
 	m_browserList->RemoveBrowser(this);
 	m_view.Destroy();
+
+	// This call will destroy the object, so nothing should be done past this point.
+	m_closedCallback(this);
 }
 
 BrowserCommandController *Explorerplusplus::GetCommandController()
 {
 	return &m_commandController;
+}
+
+void Explorerplusplus::OnActivated()
+{
+	// The window may be activated before the browser is added to the list. If that happens, there's
+	// no need to make the call below (and doing so will trigger a DCHECK, in any case). The active
+	// state will be checked when the browser is added to the list, so this will be handled there.
+	if (m_browserList->MaybeGetById(GetId()))
+	{
+		m_browserList->SetLastActive(this);
+	}
 }
 
 BrowserPane *Explorerplusplus::GetActivePane() const

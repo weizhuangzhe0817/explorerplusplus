@@ -7,9 +7,6 @@
 #include "ColumnStorage.h"
 #include "Config.h"
 #include "ShellBrowser/NavigateParams.h"
-#include "ShellBrowser/NavigationEvents.h"
-#include "ShellBrowser/NavigationRequest.h"
-#include "ShellBrowser/ShellBrowserEvents.h"
 #include "ShellBrowser/ShellBrowserImpl.h"
 #include "TabBar.h"
 #include "TabBarBacking.h"
@@ -41,17 +38,6 @@ void Explorerplusplus::InitializeTabs()
 		m_tabEvents->AddSelectedObserver(std::bind_front(&Explorerplusplus::OnTabSelected, this),
 			TabEventScope::ForBrowser(*this), boost::signals2::at_front));
 
-	m_connections.push_back(m_navigationEvents->AddCommittedObserver(
-		std::bind_front(&Explorerplusplus::OnNavigationCommitted, this),
-		NavigationEventScope::ForActiveShellBrowser(*this), boost::signals2::at_front));
-
-	m_connections.push_back(m_shellBrowserEvents->AddItemsChangedObserver(
-		std::bind_front(&Explorerplusplus::OnDirectoryContentsChanged, this),
-		ShellBrowserEventScope::ForActiveShellBrowser(*this), boost::signals2::at_front));
-	m_connections.push_back(m_shellBrowserEvents->AddSelectionChangedObserver(
-		std::bind_front(&Explorerplusplus::OnTabListViewSelectionChanged, this),
-		ShellBrowserEventScope::ForBrowser(*this), boost::signals2::at_front));
-
 	auto updateLayoutObserverMethod = [this](BOOL newValue)
 	{
 		UNREFERENCED_PARAMETER(newValue);
@@ -82,12 +68,6 @@ void Explorerplusplus::OnTabCreated(const Tab &tab)
 	// A tab has been created, so this call is needed in order to set the size and position of the
 	// tab's listview control.
 	UpdateLayout();
-}
-
-void Explorerplusplus::OnNavigationCommitted(const NavigationRequest *request)
-{
-	const auto *tab = request->GetShellBrowser()->GetTab();
-	UpdateWindowStates(*tab);
 }
 
 /* Creates a new tab. If a folder is selected, that folder is opened in a new
@@ -185,19 +165,16 @@ void Explorerplusplus::CreateTabsFromStorageData(const WindowStorageData &storag
 	}
 }
 
-void Explorerplusplus::OnTabSelected(const Tab &tab)
+void Explorerplusplus::OnTabSelected(const Tab &tab, const Tab *optPreviousTab)
 {
-	/* Hide the old listview. */
-	ShowWindow(m_hActiveListView, SW_HIDE);
+	if (optPreviousTab)
+	{
+		ShowWindow(optPreviousTab->GetShellBrowserImpl()->GetListView(), SW_HIDE);
+	}
 
-	m_hActiveListView = tab.GetShellBrowserImpl()->GetListView();
-	m_pActiveShellBrowser = tab.GetShellBrowserImpl();
-
-	UpdateWindowStates(tab);
-
-	/* Show the new listview. */
-	ShowWindow(m_hActiveListView, SW_SHOW);
-	SetFocus(m_hActiveListView);
+	HWND activeListView = tab.GetShellBrowserImpl()->GetListView();
+	ShowWindow(activeListView, SW_SHOW);
+	SetFocus(activeListView);
 }
 
 void Explorerplusplus::ShowTabBar()
@@ -210,19 +187,4 @@ void Explorerplusplus::HideTabBar()
 {
 	m_bShowTabBar = false;
 	UpdateLayout();
-}
-
-void Explorerplusplus::OnTabListViewSelectionChanged(const ShellBrowser *shellBrowser)
-{
-	const auto *tab = shellBrowser->GetTab();
-
-	if (GetActivePane()->GetTabBar()->IsTabSelected(*tab))
-	{
-		SetTimer(m_hwnd, LISTVIEW_ITEM_CHANGED_TIMER_ID, LISTVIEW_ITEM_CHANGED_TIMEOUT, nullptr);
-	}
-}
-
-void Explorerplusplus::UpdateWindowStates(const Tab &tab)
-{
-	UpdateDisplayWindow(tab);
 }

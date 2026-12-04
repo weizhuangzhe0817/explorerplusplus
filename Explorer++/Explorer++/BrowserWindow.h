@@ -62,6 +62,7 @@ public:
 	virtual BrowserView *GetView() = 0;
 	virtual const BrowserView *GetView() const = 0;
 	virtual BrowserCommandController *GetCommandController() = 0;
+	virtual void OnActivated() = 0;
 
 	virtual BrowserPane *GetActivePane() const = 0;
 	virtual TabBar *GetActiveTabBar() = 0;
@@ -89,9 +90,6 @@ public:
 	virtual const ShellBrowser *GetActiveShellBrowser() const = 0;
 
 	virtual WindowStorageData GetStorageData() const = 0;
-
-	virtual bool IsActive() const = 0;
-	virtual void Activate() = 0;
 
 	virtual void TryClose() = 0;
 	virtual void Close() = 0;

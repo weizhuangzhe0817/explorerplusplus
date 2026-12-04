@@ -11,6 +11,7 @@
 #include "ColorRuleModel.h"
 #include "ColumnDataRetrieval.h"
 #include "Config.h"
+#include "DestroyFilesDialog.h"
 #include "DialogHelper.h"
 #include "DirectoryOperationsHelper.h"
 #include "FeatureList.h"
@@ -27,6 +28,7 @@
 #include "ResourceLoader.h"
 #include "Runtime.h"
 #include "ServiceProvider.h"
+#include "ShellBrowser/ColumnHelper.h"
 #include "ShellEnumeratorImpl.h"
 #include "ShellNavigationController.h"
 #include "SortModes.h"
@@ -36,6 +38,7 @@
 #include "ViewModes.h"
 #include "WildcardSelectDialog.h"
 #include "WindowThemeManager.h"
+#include "../Helper/BulkClipboardWriter.h"
 #include "../Helper/ClipboardStore.h"
 #include "../Helper/ClipboardWatcher.h"
 #include "../Helper/Controls.h"
@@ -46,6 +49,7 @@
 #include "../Helper/ScopedDropTargetRegistration.h"
 #include "../Helper/ShellHelper.h"
 #include "../Helper/WindowSubclass.h"
+#include <boost/algorithm/string/join.hpp>
 #include <wil/com.h>
 #include <commoncontrols.h>
 #include <list>
@@ -809,7 +813,7 @@ uint64_t ShellBrowserImpl::GetTotalDirectorySize()
 }
 
 // Returns the size of the currently selected items.
-uint64_t ShellBrowserImpl::GetSelectionSize()
+uint64_t ShellBrowserImpl::GetSelectionSize() const
 {
 	return m_directoryState.fileSelectionSize;
 }
@@ -1441,16 +1445,75 @@ std::optional<std::vector<std::wstring>> ShellBrowserImpl::GetFilePathsForMerge(
 	return items;
 }
 
-void ShellBrowserImpl::ShowLinkTarget()
+bool ShellBrowserImpl::CanDestroyFiles() const
 {
-	int index = ListView_GetNextItem(m_listView, -1, LVNI_FOCUSED | LVNI_SELECTED);
+	return !!GetFilePathsForDestroy();
+}
 
-	if (index == -1)
+void ShellBrowserImpl::DestroyFiles()
+{
+	auto items = GetFilePathsForDestroy();
+
+	if (!items)
 	{
 		return;
 	}
 
-	const auto &item = GetItemByIndex(index);
+	auto *destroyFilesDialog = DestroyFilesDialog::Create(m_resourceLoader, m_owner, *items,
+		m_config->globalFolderSettings.showFriendlyDates);
+	destroyFilesDialog->ShowModalDialog();
+}
+
+std::optional<std::vector<std::wstring>> ShellBrowserImpl::GetFilePathsForDestroy() const
+{
+	if (m_directoryState.virtualFolder)
+	{
+		return std::nullopt;
+	}
+
+	if (DoesItemHaveAttributes(m_directoryState.pidlDirectory.Raw(), SFGAO_STREAM))
+	{
+		return std::nullopt;
+	}
+
+	std::vector<std::wstring> items;
+	int index = -1;
+
+	while ((index = ListView_GetNextItem(m_listView, index, LVNI_SELECTED)) != -1)
+	{
+		const auto &itemInfo = GetItemByIndex(index);
+
+		if (WI_IsFlagSet(itemInfo.wfd.dwFileAttributes, FILE_ATTRIBUTE_DIRECTORY))
+		{
+			return std::nullopt;
+		}
+
+		items.push_back(itemInfo.parsingName);
+	}
+
+	if (items.empty())
+	{
+		return std::nullopt;
+	}
+
+	return items;
+}
+
+bool ShellBrowserImpl::CanShowLinkTarget() const
+{
+	return !!MaybeGetShowLinkTargetItem();
+}
+
+void ShellBrowserImpl::ShowLinkTarget()
+{
+	auto index = MaybeGetShowLinkTargetItem();
+
+	if (!index)
+	{
+		return;
+	}
+
+	const auto &item = GetItemByIndex(*index);
 
 	PidlAbsolute target;
 	HRESULT hr = MaybeResolveLinkTarget(m_listView, item.pidlComplete.Raw(), target);
@@ -1470,6 +1533,18 @@ void ShellBrowserImpl::ShowLinkTarget()
 	auto navigateParams = NavigateParams::Normal(targetParent.Raw());
 	navigateParams.itemsToSelect = { target };
 	m_browser->GetActiveTabBar()->CreateNewTab(navigateParams, { .selected = true });
+}
+
+std::optional<int> ShellBrowserImpl::MaybeGetShowLinkTargetItem() const
+{
+	int index = ListView_GetNextItem(m_listView, -1, LVNI_FOCUSED | LVNI_SELECTED);
+
+	if (index == -1)
+	{
+		return std::nullopt;
+	}
+
+	return index;
 }
 
 void ShellBrowserImpl::CopySelectedItemsToFolder(TransferAction action)
@@ -1573,6 +1648,106 @@ void ShellBrowserImpl::SaveDirectoryListing()
 	}
 
 	FileOperations::SaveDirectoryListing(m_directoryState.directory, filePath);
+}
+
+bool ShellBrowserImpl::CanCopyColumnTextToClipboard() const
+{
+	return (m_folderSettings.viewMode == ViewMode::Details) && (GetNumSelected() > 0);
+}
+
+void ShellBrowserImpl::CopyColumnTextToClipboard()
+{
+	if (!CanCopyColumnTextToClipboard())
+	{
+		return;
+	}
+
+	const auto &currentColumns = GetCurrentColumnSet();
+
+	std::vector<std::wstring> lines;
+	std::vector<std::wstring> columnNames;
+	int numActiveColumns = 0;
+
+	for (const auto &column : currentColumns | std::views::filter(&Column_t::checked))
+	{
+		columnNames.push_back(GetColumnName(m_resourceLoader, column.type));
+
+		numActiveColumns++;
+	}
+
+	lines.push_back(boost::algorithm::join(columnNames, L"\t"));
+
+	int index = -1;
+
+	while ((index = ListView_GetNextItem(m_listView, index, LVNI_SELECTED)) != -1)
+	{
+		std::vector<std::wstring> columnValues;
+
+		for (int i = 0; i < numActiveColumns; i++)
+		{
+			columnValues.push_back(ListViewHelper::GetItemText(m_listView, index, i));
+		}
+
+		lines.push_back(boost::algorithm::join(columnValues, L"\t"));
+	}
+
+	std::wstring columnInfo = boost::algorithm::join(lines, L"\r\n");
+
+	BulkClipboardWriter clipboardWriter(m_clipboardStore);
+	clipboardWriter.WriteText(columnInfo);
+}
+
+void ShellBrowserImpl::SelectAllOfSameType()
+{
+	struct CaseInsensitiveCompare
+	{
+		using is_transparent = void;
+
+		bool operator()(std::wstring_view left, std::wstring_view right) const
+		{
+			int result = CompareStringOrdinal(left.data(), static_cast<int>(left.size()),
+				right.data(), static_cast<int>(right.size()), true);
+			CHECK(result != 0);
+			return result == CSTR_LESS_THAN;
+		}
+	};
+
+	bool areAnyDirectoriesSelected = false;
+	std::set<std::wstring, CaseInsensitiveCompare> selectedExtensions;
+	int index = -1;
+
+	while ((index = ListView_GetNextItem(m_listView, index, LVNI_SELECTED)) != -1)
+	{
+		const auto &itemInfo = GetItemByIndex(index);
+
+		if (WI_IsFlagSet(itemInfo.wfd.dwFileAttributes, FILE_ATTRIBUTE_DIRECTORY))
+		{
+			areAnyDirectoriesSelected = true;
+		}
+		else
+		{
+			selectedExtensions.insert(PathFindExtension(itemInfo.wfd.cFileName));
+		}
+	}
+
+	int numItems = ListView_GetItemCount(m_listView);
+
+	for (int i = 0; i < numItems; i++)
+	{
+		const auto &itemInfo = GetItemByIndex(i);
+		bool isDirectory = WI_IsFlagSet(itemInfo.wfd.dwFileAttributes, FILE_ATTRIBUTE_DIRECTORY);
+
+		bool match = isDirectory
+			? areAnyDirectoriesSelected
+			: selectedExtensions.contains(PathFindExtension(itemInfo.wfd.cFileName));
+
+		if (match)
+		{
+			ListViewHelper::SelectItem(m_listView, i, true);
+		}
+	}
+
+	SetFocus(m_listView);
 }
 
 boost::signals2::connection ShellBrowserImpl::AddDestroyedObserver(

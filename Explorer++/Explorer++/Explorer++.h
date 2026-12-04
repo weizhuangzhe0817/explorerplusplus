@@ -9,7 +9,7 @@
 #include "BrowserPane.h"
 #include "BrowserViewImpl.h"
 #include "BrowserWindow.h"
-#include "DisplayWindow/DisplayWindow.h"
+#include "DisplayWindowView.h"
 #include "LayoutDefaults.h"
 #include "Literals.h"
 #include "ShellBrowser/ShellBrowserFactoryImpl.h"
@@ -21,6 +21,7 @@
 #include "../Helper/WeakPtrFactory.h"
 #include <boost/signals2.hpp>
 #include <concurrencpp/concurrencpp.h>
+#include <functional>
 #include <optional>
 
 class AcceleratorManager;
@@ -29,6 +30,7 @@ class AppServices;
 class BookmarksToolbar;
 class BrowserList;
 struct Config;
+class DisplayWindow;
 class DrivesToolbar;
 class FeatureList;
 class FoldersPane;
@@ -62,13 +64,17 @@ class ApplicationToolbar;
 class Explorerplusplus : public BrowserWindow
 {
 public:
-	static Explorerplusplus *Create(const WindowStorageData &storageData, AppServices *appServices,
-		HINSTANCE resourceInstance);
+	using ClosedCallback = std::function<void(Explorerplusplus *browser)>;
+
+	Explorerplusplus(const WindowStorageData &storageData, AppServices *appServices,
+		HINSTANCE resourceInstance, ClosedCallback closedCallback);
+	~Explorerplusplus();
 
 	// BrowserWindow
 	BrowserView *GetView() override;
 	const BrowserView *GetView() const override;
 	BrowserCommandController *GetCommandController() override;
+	void OnActivated() override;
 	BrowserPane *GetActivePane() const override;
 	TabBar *GetActiveTabBar() override;
 	const TabBar *GetActiveTabBar() const override;
@@ -92,8 +98,6 @@ public:
 
 	const ShellBrowser *GetActiveShellBrowser() const override;
 	WindowStorageData GetStorageData() const override;
-	bool IsActive() const override;
-	void Activate() override;
 	void TryClose() override;
 	void Close() override;
 
@@ -117,13 +121,6 @@ private:
 	static constexpr UINT REBAR_BAND_ID_DRIVES_TOOLBAR = 3;
 	static constexpr UINT REBAR_BAND_ID_APPLICATIONS_TOOLBAR = 4;
 
-	static const UINT_PTR LISTVIEW_ITEM_CHANGED_TIMER_ID = 100001;
-	static const UINT LISTVIEW_ITEM_CHANGED_TIMEOUT = 50;
-
-	Explorerplusplus(const WindowStorageData &storageData, AppServices *appServices,
-		HINSTANCE resourceInstance);
-	~Explorerplusplus();
-
 	LRESULT WindowProcedure(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 	void SetUpLayoutConfigListeners();
@@ -135,39 +132,32 @@ private:
 	void Initialize(const WindowStorageData &storageData);
 	void InitializeMainMenu();
 	void CreateDisplayWindow();
-	void OnDisplayWindowResizeRequested(DisplayWindow::ResizeDimension dimension, int updatedSize);
+	void OnDisplayWindowResizeRequested(DisplayWindowView::ResizeDimension dimension,
+		int updatedSize);
 	void InitializeTabObservers();
 	void OnTabPreRemoval(const Tab &tab, int index);
 	void OnTabRemoved(const Tab &tab);
 	void CreateFolderControls();
 	void OnFoldersPaneResizeRequested(int updatedWidth);
-	bool OnActivate(int activationState, bool minimized);
 	void OnSize(UINT state);
 	static concurrencpp::null_result ScheduleUpdateLayout(WeakPtr<Explorerplusplus> self,
 		Runtime *runtime);
 	void UpdateLayout();
-	void OnDirectoryContentsChanged(const ShellBrowser *shellBrowser);
 
 	/* Main menu handlers. */
 	void OnNewTab();
 	void OnCloneWindow();
 	void OnSelectColumns();
-	void OnDestroyFiles();
-
-	int HighlightSimilarFiles(HWND ListView) const;
 
 	/* Tabs. */
 	void InitializeTabs();
 	void MaybeUpdateTabBarVisibility();
 	void OnTabCreated(const Tab &tab);
-	void OnTabSelected(const Tab &tab);
+	void OnTabSelected(const Tab &tab, const Tab *optPreviousTab);
 	void ShowTabBar();
 	void HideTabBar();
 	void CreateInitialTabs(const WindowStorageData &storageData);
 	void CreateTabsFromStorageData(const WindowStorageData &storageData);
-	void OnTabListViewSelectionChanged(const ShellBrowser *shellBrowser);
-
-	void OnNavigationCommitted(const NavigationRequest *request);
 
 	// Main rebar
 	void CreateMainRebarAndChildren(const WindowStorageData &storageData);
@@ -178,22 +168,10 @@ private:
 	void CreateDrivesToolbar();
 	void CreateApplicationToolbar();
 
-	/* Window state update. */
-	void UpdateWindowStates(const Tab &tab);
-
 	void OpenShortcutItem(PCIDLIST_ABSOLUTE pidlItem, OpenFolderDisposition openFolderDisposition);
 	void OpenFolderItem(PCIDLIST_ABSOLUTE pidlItem,
 		OpenFolderDisposition openFolderDisposition = OpenFolderDisposition::CurrentTab);
 	void OpenDirectoryInNewWindow(PCIDLIST_ABSOLUTE pidlDirectory);
-
-	/* Display window. */
-	void UpdateDisplayWindow(const Tab &tab);
-	void UpdateDisplayWindowForZeroFiles(const Tab &tab);
-	void UpdateDisplayWindowForOneFile(const Tab &tab);
-	void UpdateDisplayWindowForMultipleFiles(const Tab &tab);
-
-	/* Columns. */
-	void CopyColumnInfoToClipboard();
 
 	ShellBrowserImpl *GetActiveShellBrowserImpl() const;
 
@@ -204,6 +182,7 @@ private:
 	void FinishShutdown();
 
 	AppServices *const m_appServices;
+	ClosedCallback m_closedCallback;
 	Config *const m_config;
 	PlatformContext *const m_platformContext;
 	AcceleratorManager *const m_acceleratorManager;
@@ -215,24 +194,26 @@ private:
 	BrowserViewImpl m_view;
 	HWND m_hwnd;
 	BrowserCommandController m_commandController;
-
-	/** Internal state. **/
-	HWND m_lastActiveWindow;
+	ShellBrowserFactoryImpl m_shellBrowserFactory;
+	Applications::ApplicationExecutorImpl m_applicationExecutor;
 	bool m_bShowTabBar;
+	int m_numTopLevelMenusActive = 0;
+	std::unique_ptr<WindowSubclass> m_mainWindowSubclass;
+	std::vector<boost::signals2::scoped_connection> m_connections;
 
 #if DCHECK_IS_ON()
 	bool m_performingLayout = false;
 #endif
 
-	std::unique_ptr<StatusBar> m_statusBar;
-
-	DisplayWindow *m_displayWindow = nullptr;
-	int m_displayWindowWidth = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_WIDTH;
-	int m_displayWindowHeight = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_HEIGHT;
-
 	std::unique_ptr<MainMenu> m_mainMenu;
 
-	int m_numTopLevelMenusActive = 0;
+	// Main rebar and children
+	std::unique_ptr<MainRebar> m_mainRebar;
+	std::unique_ptr<MainToolbar> m_mainToolbar;
+	std::unique_ptr<AddressBar> m_addressBar;
+	std::unique_ptr<BookmarksToolbar> m_bookmarksToolbar;
+	std::unique_ptr<DrivesToolbar> m_drivesToolbar;
+	std::unique_ptr<Applications::ApplicationToolbar> m_applicationToolbar;
 
 	// Treeview
 	std::unique_ptr<FoldersPane> m_foldersPane;
@@ -241,24 +222,13 @@ private:
 
 	std::unique_ptr<BrowserPane> m_browserPane;
 
-	HWND m_hActiveListView;
-	ShellBrowserImpl *m_pActiveShellBrowser;
-	ShellBrowserFactoryImpl m_shellBrowserFactory;
+	std::unique_ptr<DisplayWindow> m_displayWindow;
+	int m_displayWindowWidth = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_WIDTH;
+	int m_displayWindowHeight = LayoutDefaults::DEFAULT_DISPLAY_WINDOW_HEIGHT;
+
+	std::unique_ptr<StatusBar> m_statusBar;
 
 	TaskbarTabManager m_taskbarTabManager;
-
-	std::unique_ptr<WindowSubclass> m_mainWindowSubclass;
-	std::vector<boost::signals2::scoped_connection> m_connections;
-
-	// Main rebar
-	std::unique_ptr<MainRebar> m_mainRebar;
-	std::unique_ptr<MainToolbar> m_mainToolbar;
-	std::unique_ptr<AddressBar> m_addressBar;
-	std::unique_ptr<BookmarksToolbar> m_bookmarksToolbar;
-	std::unique_ptr<DrivesToolbar> m_drivesToolbar;
-	std::unique_ptr<Applications::ApplicationToolbar> m_applicationToolbar;
-
-	Applications::ApplicationExecutorImpl m_applicationExecutor;
 
 	WeakPtrFactory<Explorerplusplus> m_weakPtrFactory{ this };
 };
